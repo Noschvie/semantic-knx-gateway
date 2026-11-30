@@ -8,6 +8,9 @@ contributors and users to follow meaningful changes over time.
 Unreleased
 ----------
 
+2026-11-30
+----------
+
 2026-11-01
 ----------
 
