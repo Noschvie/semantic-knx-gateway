@@ -531,7 +531,10 @@ export function datapointsRouter(stateEngine, tunnelManager) {
         try {
             const allStates = await stateEngine.getAllStates();
             const enrichedStates = await Promise.all(
-                allStates.map(state => toDatapointResourceWithHistoricalDpt(state, dptHistory)),
+                allStates.map(state => toDatapointResourceWithHistoricalDpt({
+                    ...state,
+                    hasCurrentState: true,
+                }, dptHistory)),
             );
             res.json({
                 meta: { collection: { total: allStates.length } },
