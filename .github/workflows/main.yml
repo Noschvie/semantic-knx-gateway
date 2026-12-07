@@ -11,6 +11,10 @@ on:
     branches:
       - main
       - development
+  # Started by the Create Release workflow for the release tag, main and
+  # development (pushes with GITHUB_TOKEN do not trigger this workflow).
+  # Can also be run manually for any branch or tag.
+  workflow_dispatch:
 
 env:
   REGISTRY: ghcr.io
@@ -51,11 +55,13 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          # Release tags: v2026.12.07 -> 2026.12.07, v2026.12.07.1 -> 2026.12.07.1
+          # (type=match instead of type=semver: date versions with leading zeros
+          # are not valid SemVer)
           tags: |
             type=ref,event=branch
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
+            type=match,pattern=^v(\d{4}\.\d{2}\.\d{2}(\.\d+)?)$,group=1
             type=sha,prefix=sha-
 
       # Build and push multi-architecture Docker image
