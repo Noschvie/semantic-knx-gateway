@@ -8,6 +8,22 @@ contributors and users to follow meaningful changes over time.
 Unreleased
 ----------
 
+2026-12-07
+----------
+
+### Fixed
+
+- **Bulk datapoints response returned `null` values** — `GET /api/v2/datapoints/values`
+  fetched the current state rows, but the serializer treated rows without
+  `hasCurrentState` as missing state and returned `null` for value and timestamp.
+  Rows are now marked as current before serialization, so the bulk endpoint returns
+  the stored datapoint values (`src/api/routes/datapoints.js`). Added an integration
+  test covering stored `0`, `false` and numeric values. (#84)
+
+### Changed
+
+- Updated project dependencies.
+
 2026-11-30
 ----------
 
