@@ -8,6 +8,9 @@ contributors and users to follow meaningful changes over time.
 Unreleased
 ----------
 
+2026-12-07.1
+------------
+
 ### Changed
 
 - **Release builds Docker images** — The Create Release workflow now starts the
