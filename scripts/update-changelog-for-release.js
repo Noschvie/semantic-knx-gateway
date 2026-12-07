@@ -21,19 +21,20 @@ const __dirname = path.dirname(__filename);
 const version = process.argv[2];
 
 if (!version) {
-  console.error('❌ Error: Version argument required (e.g., v2026.07.07)');
+  console.error('❌ Error: Version argument required (e.g., v2026.07.07 or v2026.07.07.1)');
   process.exit(1);
 }
 
-// Extract date from version: v2026.07.07 -> 2026-07-07
-const dateMatch = version.match(/v?(\d{4})\.(\d{2})\.(\d{2})/);
+// Extract date from version: v2026.07.07 -> 2026-07-07, v2026.07.07.1 -> 2026-07-07.1
+// The suffix keeps the heading unique for a further release on the same day.
+const dateMatch = version.match(/^v?(\d{4})\.(\d{2})\.(\d{2})(?:\.(\d+))?$/);
 if (!dateMatch) {
-  console.error(`❌ Error: Invalid version format "${version}" (expected: v2026.07.07)`);
+  console.error(`❌ Error: Invalid version format "${version}" (expected: v2026.07.07 or v2026.07.07.1)`);
   process.exit(1);
 }
 
-const [, year, month, day] = dateMatch;
-const releaseDate = `${year}-${month}-${day}`;
+const [, year, month, day, sequence] = dateMatch;
+const releaseDate = `${year}-${month}-${day}${sequence ? `.${sequence}` : ''}`;
 
 const changelogPath = path.resolve(__dirname, '../CHANGELOG.md');
 

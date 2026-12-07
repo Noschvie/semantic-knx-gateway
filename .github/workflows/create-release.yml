@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version (e.g., v2026.07.07)'
+        description: 'Release version: vYYYY.MM.DD, or vYYYY.MM.DD.N for a further release on the same day'
         required: true
         type: string
 
@@ -13,6 +13,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # Pushes with GITHUB_TOKEN do not trigger other workflows, so the Docker
+      # images are started explicitly via workflow_dispatch (last step).
+      actions: write
 
     steps:
       - name: Checkout repository
@@ -20,6 +23,19 @@ jobs:
         with:
           fetch-depth: 0
           ref: development
+
+      - name: Check version
+        env:
+          VERSION: ${{ github.event.inputs.version }}
+        run: |
+          if ! echo "$VERSION" | grep -Eq '^v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$'; then
+            echo "❌ Error: invalid version \"$VERSION\" (expected vYYYY.MM.DD or vYYYY.MM.DD.N)"
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null; then
+            echo "❌ Error: tag $VERSION already exists, use vYYYY.MM.DD.N"
+            exit 1
+          fi
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -77,3 +93,15 @@ jobs:
           gh release create ${{ github.event.inputs.version }} \
             --title "${{ github.event.inputs.version }}" \
             --notes "See CHANGELOG.md for details: https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md"
+
+      # Tag, main and development were pushed with GITHUB_TOKEN, which does not
+      # trigger the Docker Build workflow. Start it explicitly for each ref.
+      - name: Build Docker images
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ github.event.inputs.version }}
+        run: |
+          for ref in "$VERSION" main development; do
+            echo "Starting Docker Build for $ref"
+            gh workflow run main.yml --repo "${{ github.repository }}" --ref "$ref"
+          done

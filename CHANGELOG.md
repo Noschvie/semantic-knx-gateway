@@ -8,6 +8,19 @@ contributors and users to follow meaningful changes over time.
 Unreleased
 ----------
 
+2026-12-07.1
+------------
+
+### Changed
+
+- **Release builds Docker images** — The Create Release workflow now starts the
+  Docker Build & Push workflow (`workflow_dispatch`) for the release tag, `main` and
+  `development`, because pushes with `GITHUB_TOKEN` do not trigger other workflows.
+  Release images are tagged with the date version (`v2026.12.07` → `2026.12.07`);
+  `type=semver` did not match date versions with leading zeros.
+- **Release version check** — The Create Release workflow rejects versions other
+  than `vYYYY.MM.DD` / `vYYYY.MM.DD.N` and versions whose tag already exists.
+
 2026-12-07
 ----------
 
