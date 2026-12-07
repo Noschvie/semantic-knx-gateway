@@ -8,6 +8,9 @@ contributors and users to follow meaningful changes over time.
 Unreleased
 ----------
 
+2026-12-07
+----------
+
 ### Fixed
 
 - **Bulk datapoints response returned `null` values** — `GET /api/v2/datapoints/values`
