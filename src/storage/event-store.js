@@ -103,6 +103,32 @@ export class EventStore {
     }
 
     /**
+     * Returns which (ts, ga) keys already exist in knx_events. Read-only; used by
+     * the knx-lens import dry run to predict duplicates (#90).
+     *
+     * @param {Array<{timestamp: Date, ga: string}>} keys
+     * @param {number} [chunkSize=5000]
+     * @returns {Promise<Set<string>>} existing keys as `${ISO timestamp}|${ga}`
+     */
+    async findExistingKeys(keys, chunkSize = 5000) {
+        const existing = new Set();
+        for (let i = 0; i < keys.length; i += chunkSize) {
+            const chunk = keys.slice(i, i + chunkSize);
+            const result = await this.db.query(
+                `SELECT e.ts, e.ga
+                   FROM knx_events e
+                   JOIN unnest($1::timestamptz[], $2::text[]) AS k(ts, ga)
+                     ON e.ts = k.ts AND e.ga = k.ga`,
+                [chunk.map(k => k.timestamp), chunk.map(k => k.ga)],
+            );
+            for (const row of result.rows) {
+                existing.add(`${new Date(row.ts).toISOString()}|${row.ga}`);
+            }
+        }
+        return existing;
+    }
+
+    /**
      * Get events for a specific group address
      *
      * Timestamp Convention:

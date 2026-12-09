@@ -18,7 +18,9 @@ Unreleased
   current state and subscribers are updated. Any other storage error no longer
   prevents the state update either; it is still logged and reported. knx-lens
   re-imports of already stored telegrams change nothing and are counted as
-  `duplicates` / `totalDuplicates` in the import result instead of `skipped`. (#90)
+  `duplicates` / `totalDuplicates` in the import result instead of `skipped`. A dry run
+  predicts these duplicates with a read-only lookup, taking `deleteExistingForDay` and
+  telegrams repeated within the logs into account. (#90)
 - **`/timeseries` ignored history older than 24 hours** —
   `GET /api/v2/datapoints/{id}/timeseries` loaded the last 24 hours (up to 100,000
   events) and filtered and paged them in memory, so `filter[timestamp]` ranges outside

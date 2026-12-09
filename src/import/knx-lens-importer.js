@@ -103,6 +103,11 @@ export class KnxLensImporter {
             let skipped = 0;
             let duplicates = 0;
 
+            // Dry run: predict duplicates read-only, as the real run would classify them
+            const dryRunKeys = dryRun
+                ? await this.predictExistingKeys(parsed, deleteExistingForDay)
+                : null;
+
             for (const telegram of parsed) {
                 if (!telegram.groupAddress) {
                     skipped++;
@@ -123,7 +128,15 @@ export class KnxLensImporter {
                         skipped++;
                     }
                 } else {
-                    imported++; // in dry-run mode we count what would be imported
+                    // Count what would be imported; a key already stored, or seen
+                    // earlier in this run, would be a duplicate
+                    const key = `${telegram.timestamp.toISOString()}|${telegram.groupAddress}`;
+                    if (dryRunKeys.has(key)) {
+                        duplicates++;
+                    } else {
+                        dryRunKeys.add(key);
+                        imported++;
+                    }
                 }
             }
 
@@ -146,6 +159,37 @@ export class KnxLensImporter {
         );
 
         return { files: fileSummaries, totalParsed, totalImported, totalSkipped, totalDuplicates, totalDeleted, dryRun };
+    }
+
+    /**
+     * Dry-run helper: (ts, ga) keys of a parsed file that already exist in
+     * knx_events. With deleteExistingForDay, keys inside the day that the real
+     * run would delete first are not counted. The returned set is also used to
+     * track keys within the run (telegrams repeated in the logs).
+     *
+     * @param {Array} parsed - Parsed telegrams of one file
+     * @param {boolean} deleteExistingForDay
+     * @returns {Promise<Set<string>>} keys as `${ISO timestamp}|${ga}`
+     */
+    async predictExistingKeys(parsed, deleteExistingForDay) {
+        const keys = parsed
+            .filter(t => t.groupAddress)
+            .map(t => ({ timestamp: t.timestamp, ga: t.groupAddress }));
+        if (keys.length === 0) return new Set();
+
+        try {
+            const existing = await this.eventStore.findExistingKeys(keys);
+            if (!deleteExistingForDay) return existing;
+
+            const { start, end } = this.getDayRange(parsed[0].timestamp);
+            return new Set([...existing].filter((key) => {
+                const ts = new Date(key.slice(0, key.indexOf('|')));
+                return ts < start || ts >= end;
+            }));
+        } catch (err) {
+            this.logger.warn(`Duplicate check for dry run failed: ${err.message}`);
+            return new Set();
+        }
     }
 
     /**
