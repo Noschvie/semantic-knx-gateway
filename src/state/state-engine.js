@@ -422,6 +422,14 @@ export class StateEngine {
     }
 
     /**
+     * Offset-paginated timeseries with timestamp filters applied in SQL
+     * (see EventStore.getTimeseriesPage).
+     */
+    async getTimeseriesPage(options) {
+        return await this.eventStore.getTimeseriesPage(options);
+    }
+
+    /**
      * Freeze the upper bound of a history traversal: min(end, database now()).
      */
     async getHistoryAsOf(end) {

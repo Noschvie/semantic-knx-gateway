@@ -5,7 +5,7 @@
 import { Router } from 'express';
 import { bearer } from '../middleware/oauth-bearer.js';
 import { DPT_NAME_MAP } from '../../utils/dpt-map.js';
-import { paginate, stableUuid } from './helpers/knx-iot-uuid.js';
+import { paginate, parsePage, stableUuid } from './helpers/knx-iot-uuid.js';
 import { toDatapointResource } from './helpers/knx-iot-transform.js';
 import { decodeValueForKnx, toSpecValue } from './helpers/knx-iot-dpt.js';
 import { parseFilters } from './helpers/knx-iot-filters.js';
@@ -103,36 +103,32 @@ function applyAllFilters(resources, filters) {
     return result;
 }
 
+const TIMESTAMP_OPERATORS = new Set(['ge', 'gt', 'le', 'lt', 'eq']);
+
 /**
- * Special handling for filter[timestamp][ge/le/gt/lt]:
- * Filters an array of timeseries entries based on RFC-3339 timestamps.
+ * Translates filter[timestamp][ge/gt/le/lt/eq] into conditions for
+ * EventStore.getTimeseriesPage(), which applies them in SQL.
  *
- * @param {Array}  entries   - Raw history entries with .timestamp
- * @param {Array}  filters   - Parsed filters from parseFilters()
- * @returns {Array}
+ * @param {Array<{key: string, operator: string, values: string[]}>} filters
+ * @returns {Array<{operator: string, value: Date}>}
+ * @throws {Error} with status 400 for unsupported operators or invalid timestamps
  */
-function applyTimeFilters(entries, filters) {
-    const timeFilters = filters.filter(f => f.key === 'timestamp');
-    if (timeFilters.length === 0) return entries;
-
-    return entries.filter(entry => {
-        const t = new Date(entry.timestamp).getTime();
-        if (isNaN(t)) return false;
-
-        return timeFilters.every(({ operator, values }) => {
-            const ref = new Date(values[0]).getTime();
-            if (isNaN(ref)) return true; // invalid filter → ignore
-
-            switch (operator) {
-            case 'ge': return t >= ref;
-            case 'gt': return t >  ref;
-            case 'le': return t <= ref;
-            case 'lt': return t <  ref;
-            case 'eq': return t === ref;
-            default:   return true;
+function toTimestampConditions(filters) {
+    return filters
+        .filter(f => f.key === 'timestamp')
+        .map(({ operator, values }) => {
+            if (!TIMESTAMP_OPERATORS.has(operator)) {
+                throw Object.assign(new Error(`Unsupported operator for filter[timestamp]: ${operator}`), { status: 400 });
             }
+            const value = new Date(values[0]);
+            if (values.length !== 1 || Number.isNaN(value.getTime())) {
+                throw Object.assign(
+                    new Error(`filter[timestamp][${operator}] must be a single RFC 3339 timestamp`),
+                    { status: 400 },
+                );
+            }
+            return { operator, value };
         });
-    });
 }
 
 // ── KNX Datapoint Helper ──────────────────────────────────────────────────────────
@@ -720,44 +716,51 @@ export function datapointsRouter(stateEngine, tunnelManager) {
                 return res.status(404).json(knxError(404, 'Not Found', `Datapoint ${id} not found`));
             }
 
-            // Load history only if datapoint has current state; offline datapoints have no history
-            let history = [];
-            if (datapoint.hasCurrentState === true) {
-                history = await stateEngine.getHistory(datapoint.datapointId, { limit: 100_000 });
+            // Filter by timestamp in SQL before counting and paging (#88).
+            // Without filter[timestamp] the last 24 hours are returned (unchanged default).
+            let conditions;
+            try {
+                conditions = toTimestampConditions(parseFilters(req.query));
+            } catch (error) {
+                if (error.status === 400) {
+                    return res.status(400).json(knxError(400, 'Bad Request', error.message));
+                }
+                throw error;
             }
 
-            // Apply filter[timestamp][ge/le/gt/lt] (RFC 3339)
-            const filters        = parseFilters(req.query);
-            const filteredHistory = applyTimeFilters(history, filters);
+            const { number, size } = parsePage(rawNumber, rawSize);
 
-            // Pagination
-            const { items, total, number, size } = paginate(filteredHistory, rawNumber, rawSize);
+            // Include events stored under the synthetic id of the GA (telegrams
+            // received before the mapping existed). Independent of current state.
+            const datapointIds = [...new Set(
+                [datapoint.datapointId, syntheticDatapointId(datapoint.ga)].filter(Boolean),
+            )];
 
-            // Enrich history items with historical DPT information
-            const enrichedItems = await Promise.all(
-                items.map(async(event) => {
-                    const item = {
-                        id:         stableUuid(`${datapoint.datapointId}-${event.timestamp}`),
-                        type:       'datapoint',
-                        attributes: {
-                            timestamp: event.timestamp,
-                            ...toSpecValue(event.value),
-                        },
-                    };
+            const { total, rows } = await stateEngine.getTimeseriesPage({
+                datapointIds,
+                conditions,
+                limit:  size,
+                offset: number * size,
+            });
 
-                    // Add historical DPT if available
-                    try {
-                        const dptAtTime = await dptHistory.getDptAtTime(datapoint.ga, event.timestamp);
-                        if (dptAtTime && dptAtTime !== datapoint.dpt) {
-                            item.meta = { 'knx:dptAtCapture': dptAtTime };
-                        }
-                    } catch (_err) {
-                        // Silently fail - historical DPT is optional
-                    }
+            const enrichedItems = rows.map((event) => {
+                // id and timestamp are built exactly as before to keep item ids stable
+                const item = {
+                    id:         stableUuid(`${datapoint.datapointId}-${event.timestamp}`),
+                    type:       'datapoint',
+                    attributes: {
+                        timestamp: event.timestamp,
+                        ...toSpecValue(event.value),
+                    },
+                };
 
-                    return item;
-                }),
-            );
+                // Historical DPT as stored with the event (knx_events.dpt)
+                if (event.dpt && event.dpt !== datapoint.dpt) {
+                    item.meta = { 'knx:dptAtCapture': event.dpt };
+                }
+
+                return item;
+            });
 
             res.json({
                 meta: { collection: { number, size, total } },
