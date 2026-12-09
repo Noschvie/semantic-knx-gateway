@@ -26,6 +26,11 @@ Unreleased
   timestamps are passed to SQL unchanged instead of being truncated to milliseconds.
   `knx:dptAtCapture` is no longer reported for events imported from knx-lens, whose
   stored DPT is the mapping at import time (consistent with `history-events`). (#88)
+- **Strict timestamp validation** — Impossible calendar dates and times (e.g.
+  `2024-02-30`, `24:00`) in `filter[timestamp]` and in `history-events` `start`/`end`
+  returned `500`, because JavaScript `Date` rolled them over while PostgreSQL rejected
+  them. They now return `400` (`src/api/routes/helpers/rfc3339.js`). RFC 3339 fractions
+  of any length are passed to SQL unchanged. (#83, #88)
 - **`filter[...]` query parameters were never recognized** — The regular expression in
   `parseFilters()` (`src/api/routes/helpers/knx-iot-filters.js`) contained an empty
   character class and matched no parameter, so all `filter[key]` and

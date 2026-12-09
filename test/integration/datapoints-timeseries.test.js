@@ -100,15 +100,15 @@ test('timeseries without timestamp filter keeps the 24-hour default and works wi
     assert.equal(engine.calls[0].offset, 0);
 });
 
-test('timeseries normalizes timestamps without offset to UTC', async(t) => {
+test('timeseries keeps any fractional precision and normalizes timestamps without offset to UTC', async(t) => {
     const engine = createFakeStateEngine();
     const request = await startServer(t, engine);
 
-    const { status } = await request(`/${PUBLIC_ID}/timeseries?filter[timestamp][ge]=2026-11-01T00:00:00.123456Z`
+    const { status } = await request(`/${PUBLIC_ID}/timeseries?filter[timestamp][ge]=2026-11-01T00:00:00.1234567891Z`
         + '&filter[timestamp][lt]=2026-11-02');
     assert.equal(status, 200);
     assert.deepEqual(engine.calls[0].conditions, [
-        { operator: 'ge', value: '2026-11-01T00:00:00.123456Z' },
+        { operator: 'ge', value: '2026-11-01T00:00:00.1234567891Z' },
         { operator: 'lt', value: '2026-11-02T00:00:00.000Z' },
     ]);
 });
@@ -121,6 +121,9 @@ test('timeseries rejects invalid timestamp filters', async(t) => {
         'filter[timestamp][ge]=yesterday',
         'filter[timestamp][ne]=2026-11-01T00:00:00Z',
         'filter[timestamp][ge]=2026-11-01T00:00:00Z,2026-11-02T00:00:00Z',
+        'filter[timestamp][ge]=2024-02-30T00:00:00Z',
+        'filter[timestamp][ge]=2024-02-30',
+        'filter[timestamp][lt]=2026-11-01T24:00:00Z',
     ]) {
         const { status, body } = await request(`/${PUBLIC_ID}/timeseries?${query}`);
         assert.equal(status, 400, query);

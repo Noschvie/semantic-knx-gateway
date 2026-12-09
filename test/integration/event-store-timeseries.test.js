@@ -96,7 +96,7 @@ test('EventStore.getTimeseriesPage filters and pages in SQL',
         const microGe = await store.getTimeseriesPage({
             datapointIds: ids,
             conditions: [
-                { operator: 'ge', value: '2020-12-01T00:00:00.1235Z' },
+                { operator: 'ge', value: '2020-12-01T00:00:00.12349999999Z' },  // > 6 digits: PostgreSQL rounds
                 { operator: 'lt', value: '2021-01-01T00:00:00Z' },
             ],
             limit: 10,

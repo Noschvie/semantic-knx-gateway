@@ -9,6 +9,7 @@ import { paginate, parsePage, stableUuid } from './helpers/knx-iot-uuid.js';
 import { toDatapointResource } from './helpers/knx-iot-transform.js';
 import { decodeValueForKnx, toSpecValue } from './helpers/knx-iot-dpt.js';
 import { parseFilters } from './helpers/knx-iot-filters.js';
+import { hasValidLeadingDateTime, isRfc3339DateTime } from './helpers/rfc3339.js';
 import { createLogger } from '../../utils/logger.js';
 import {
     HistoryRequestError,
@@ -104,7 +105,6 @@ function applyAllFilters(resources, filters) {
 }
 
 const TIMESTAMP_OPERATORS = new Set(['ge', 'gt', 'le', 'lt', 'eq']);
-const RFC3339_WITH_OFFSET = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/i;
 
 /**
  * Translates filter[timestamp][ge/gt/le/lt/eq] into conditions for
@@ -123,7 +123,8 @@ function toTimestampConditions(filters) {
             }
             const raw = values[0];
             const parsed = new Date(raw);
-            if (values.length !== 1 || Number.isNaN(parsed.getTime())) {
+            // Date rolls impossible dates over (2024-02-30 → 2024-03-01); reject them
+            if (values.length !== 1 || Number.isNaN(parsed.getTime()) || !hasValidLeadingDateTime(raw)) {
                 throw Object.assign(
                     new Error(`filter[timestamp][${operator}] must be a single RFC 3339 timestamp`),
                     { status: 400 },
@@ -132,7 +133,7 @@ function toTimestampConditions(filters) {
             // RFC 3339 with offset: pass the string to SQL unchanged, so fractions
             // beyond milliseconds are not truncated by Date. Other formats accepted
             // by Date (e.g. without offset) are normalized to UTC as before.
-            return { operator, value: RFC3339_WITH_OFFSET.test(raw) ? raw : parsed.toISOString() };
+            return { operator, value: isRfc3339DateTime(raw) ? raw : parsed.toISOString() };
         });
 }
 
