@@ -17,6 +17,12 @@ export class EventStore {
      * - Accepts timestamps as ISO 8601 UTC strings (e.g., '2026-07-13T15:30:00.000Z')
      * - Always stores as UTC in the database
      * - Internal database operations use UTC exclusively
+     *
+     * (ts, ga) is the primary key. An event whose timestamp and group address
+     * already exist is not stored (ON CONFLICT DO NOTHING, see #90).
+     *
+     * @returns {Promise<boolean>} true if the event was stored, false if an
+     *   event with the same (ts, ga) already existed
      */
     async storeEvent(event) {
         const {
@@ -50,6 +56,7 @@ export class EventStore {
             value_bool, value_float, value_int, value_text,
             dpt, payload
           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+          ON CONFLICT DO NOTHING
         `;
 
         const params = [
@@ -76,8 +83,12 @@ export class EventStore {
                 valueType: valueType,
             });
 
-            await this.db.query(query, params);
-            this.logger.debug(`Event stored: ${ga} = ${actualValue}`);
+            const result = await this.db.query(query, params);
+            const stored = result.rowCount === 1;
+            this.logger.debug(stored
+                ? `Event stored: ${ga} = ${actualValue}`
+                : `Event not stored, (ts, ga) already exists: ${ga} @ ${timestamp}`);
+            return stored;
         } catch (error) {
             this.logger.error({
                 msg: 'Failed to store event',

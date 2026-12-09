@@ -37,7 +37,9 @@ export class KnxLensImporter {
      *   only count how many rows would be affected.
      * @param {(progress: object) => void} [options.onProgress] - called after each file
      * @returns {Promise<{files: Array, totalParsed: number, totalImported: number,
-     *                     totalSkipped: number, totalDeleted: number, dryRun: boolean}>}
+     *                     totalSkipped: number, totalDuplicates: number, totalDeleted: number,
+     *                     dryRun: boolean}>}
+     *   totalDuplicates: telegrams whose (timestamp, GA) was already stored
      */
     async importFromDirectory(logDir, options = {}) {
         const { dryRun = false, deleteExistingForDay = false, onProgress } = options;
@@ -53,13 +55,14 @@ export class KnxLensImporter {
         );
         onProgress?.({
             filesTotal: files.length, filesDone: 0, currentFile: null,
-            totalParsed: 0, totalImported: 0, totalSkipped: 0, totalDeleted: 0,
+            totalParsed: 0, totalImported: 0, totalSkipped: 0, totalDuplicates: 0, totalDeleted: 0,
         });
 
         const fileSummaries = [];
         let totalParsed = 0;
         let totalImported = 0;
         let totalSkipped = 0;
+        let totalDuplicates = 0;
         let totalDeleted = 0;
 
         for (const file of files) {
@@ -70,8 +73,8 @@ export class KnxLensImporter {
                 parsed = parseLogFile(file);
             } catch (err) {
                 this.logger.error(`Error parsing ${file}: ${err.message}`);
-                fileSummaries.push({ file, error: err.message, parsed: 0, imported: 0, skipped: 0, deleted: 0 });
-                onProgress?.({ filesDone: fileSummaries.length, totalParsed, totalImported, totalSkipped, totalDeleted });
+                fileSummaries.push({ file, error: err.message, parsed: 0, imported: 0, skipped: 0, duplicates: 0, deleted: 0 });
+                onProgress?.({ filesDone: fileSummaries.length, totalParsed, totalImported, totalSkipped, totalDuplicates, totalDeleted });
                 continue;
             }
 
@@ -98,6 +101,7 @@ export class KnxLensImporter {
 
             let imported = 0;
             let skipped = 0;
+            let duplicates = 0;
 
             for (const telegram of parsed) {
                 if (!telegram.groupAddress) {
@@ -107,8 +111,13 @@ export class KnxLensImporter {
 
                 if (!dryRun) {
                     try {
-                        await this.stateEngine.processTelegram(this.toStateEngineTelegram(telegram, file));
-                        imported++;
+                        const result = await this.stateEngine.processTelegram(this.toStateEngineTelegram(telegram, file));
+                        // Same (timestamp, GA) already stored, e.g. re-import without deleteExistingForDay
+                        if (result?.duplicate) {
+                            duplicates++;
+                        } else {
+                            imported++;
+                        }
                     } catch (err) {
                         this.logger.warn(`Failed to import telegram (GA ${telegram.groupAddress}): ${err.message}`);
                         skipped++;
@@ -121,19 +130,22 @@ export class KnxLensImporter {
             totalParsed += parsed.length;
             totalImported += imported;
             totalSkipped += skipped;
+            totalDuplicates += duplicates;
 
-            fileSummaries.push({ file, parsed: parsed.length, imported, skipped, deleted });
-            this.logger.info(`${file}: ${parsed.length} parsed, ${imported} imported, ${skipped} skipped`);
-            onProgress?.({ filesDone: fileSummaries.length, totalParsed, totalImported, totalSkipped, totalDeleted });
+            fileSummaries.push({ file, parsed: parsed.length, imported, skipped, duplicates, deleted });
+            this.logger.info(
+                `${file}: ${parsed.length} parsed, ${imported} imported, ${skipped} skipped, ${duplicates} already stored`,
+            );
+            onProgress?.({ filesDone: fileSummaries.length, totalParsed, totalImported, totalSkipped, totalDuplicates, totalDeleted });
         }
 
         this.logger.info(
             `Import completed: ${totalImported}/${totalParsed} telegrams imported ` +
-            `(${totalSkipped} skipped, ${totalDeleted} existing events deleted)` +
+            `(${totalSkipped} skipped, ${totalDuplicates} already stored, ${totalDeleted} existing events deleted)` +
             `${dryRun ? ' [DRY RUN - nothing written]' : ''}`,
         );
 
-        return { files: fileSummaries, totalParsed, totalImported, totalSkipped, totalDeleted, dryRun };
+        return { files: fileSummaries, totalParsed, totalImported, totalSkipped, totalDuplicates, totalDeleted, dryRun };
     }
 
     /**
