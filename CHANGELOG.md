@@ -8,6 +8,17 @@ contributors and users to follow meaningful changes over time.
 Unreleased
 ----------
 
+### Added
+
+- **Datapoint history events API** — New vendor endpoint
+  `GET /api/v2/datapoints/{id}/history-events?start=&end=&limit=&cursor=` returns the
+  stored events of a datapoint for any half-open time range `[start, end)` in ascending
+  order, with typed values, `dptAtCapture` and an import flag. Stateless keyset
+  pagination on `(ts, ga)` with an opaque cursor; the first request freezes the upper
+  bound (`asOf = min(end, now())`), so live events cannot shift results while paging.
+  Includes events stored under the synthetic `ga-…` id and does not require a current
+  state. See `docs/DATAPOINT_HISTORY_EVENTS_API.md`. (#83)
+
 2026-12-07.1
 ------------
 
