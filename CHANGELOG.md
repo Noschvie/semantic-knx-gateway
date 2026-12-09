@@ -19,6 +19,12 @@ Unreleased
   Includes events stored under the synthetic `ga-…` id and does not require a current
   state. See `docs/DATAPOINT_HISTORY_EVENTS_API.md`. (#83)
 
+### Documentation
+
+- **OpenAPI: history-events** — Documented the vendor endpoint
+  `GET /datapoints/{datapointId}/history-events` in `docs/knxiot_api_openapi.yaml`
+  (tag `vendor-extensions`), so it appears in `/api/v2/openapi.json` and Swagger UI. (#83)
+
 2026-12-07.1
 ------------
 
