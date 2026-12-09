@@ -165,6 +165,72 @@ export class EventStore {
     }
 
     /**
+     * Returns the database time (microsecond precision, UTC text) bounded by an
+     * upper limit. Used to freeze the upper bound of a history traversal so that
+     * events arriving later cannot shift the result between pages.
+     *
+     * @param {string} end - RFC 3339 timestamp
+     * @returns {Promise<string>} min(end, now()) as 'YYYY-MM-DDTHH:MM:SS.ffffffZ'
+     */
+    async getHistoryAsOf(end) {
+        const result = await this.db.query(
+            `SELECT to_char(LEAST($1::timestamptz, now()) AT TIME ZONE 'UTC',
+                            'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS as_of`,
+            [end],
+        );
+        return result.rows[0].as_of;
+    }
+
+    /**
+     * Keyset-paginated history of stored events for one or more datapoint ids.
+     *
+     * Interval is half-open: [start, asOf). Rows are ordered by (ts, ga) ascending,
+     * which is the primary key of knx_events and therefore unique. Timestamps used
+     * for the keyset are returned as microsecond text (`ts_key`) because a
+     * JavaScript Date would truncate them to milliseconds.
+     *
+     * @param {object}   options
+     * @param {string[]} options.datapointIds - Datapoint ids to include
+     * @param {string}   options.start        - Inclusive lower bound (RFC 3339)
+     * @param {string}   options.asOf         - Exclusive upper bound (RFC 3339)
+     * @param {{ts: string, ga: string}|null} [options.after] - Last key of the previous page
+     * @param {number}   options.limit        - Maximum number of rows
+     * @returns {Promise<Array>} Raw rows
+     */
+    async getHistoryPage({ datapointIds, start, asOf, after = null, limit }) {
+        const params = [datapointIds, start, asOf, limit];
+        let keysetClause = '';
+        if (after) {
+            params.push(after.ts, after.ga);
+            keysetClause = 'AND (ts, ga) > ($5::timestamptz, $6::text)';
+        }
+
+        const query = `
+            SELECT
+                ts,
+                to_char(ts AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ts_key,
+                ga,
+                datapoint_id,
+                dpt,
+                value_bool,
+                value_float,
+                value_int,
+                value_text,
+                (payload ? 'importMeta') AS imported
+            FROM knx_events
+            WHERE datapoint_id = ANY($1::text[])
+              AND ts >= $2::timestamptz
+              AND ts <  $3::timestamptz
+              ${keysetClause}
+            ORDER BY ts ASC, ga ASC
+            LIMIT $4
+        `;
+
+        const result = await this.db.query(query, params);
+        return result.rows;
+    }
+
+    /**
      * Delete events within a time range (or count them in dry-run mode).
      * Intentionally NOT filtered by group address or datapoint: this operation
      * is intended for bulk cleanup (e.g., re-importing a day replaces all

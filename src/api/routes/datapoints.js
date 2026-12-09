@@ -10,6 +10,14 @@ import { toDatapointResource } from './helpers/knx-iot-transform.js';
 import { decodeValueForKnx, toSpecValue } from './helpers/knx-iot-dpt.js';
 import { parseFilters } from './helpers/knx-iot-filters.js';
 import { createLogger } from '../../utils/logger.js';
+import {
+    HistoryRequestError,
+    decodeHistoryCursor,
+    encodeHistoryCursor,
+    parseHistoryQuery,
+    syntheticDatapointId,
+    toHistoryEventResource,
+} from './helpers/history-events.js';
 
 // ── KNX IoT Spec §Errors ──────────────────────────────────────────────────────
 const KNX_SCHEMA_LINK = 'https://schema.knx.org/2020/api';
@@ -599,6 +607,91 @@ export function datapointsRouter(stateEngine, tunnelManager) {
         if (result.error) return res.status(result.error.status).json(result.error.payload);
 
         return res.status(200).json({ data: result.data });
+    });
+
+    // ── GET /api/v2/datapoints/:id/history-events ────────────────────────
+    // Vendor extension (not in Spec, #83) – stored events of one datapoint in
+    // [start, end), ascending, keyset-paginated via an opaque cursor. The first
+    // request freezes the upper bound (asOf = min(end, now())), so events that
+    // arrive during the traversal cannot shift, duplicate or skip results.
+    router.get('/:id/history-events', bearer('read'), async(req, res) => {
+        try {
+            const { id } = req.params;
+
+            let params;
+            try {
+                params = parseHistoryQuery(req.query);
+            } catch (error) {
+                if (error instanceof HistoryRequestError) {
+                    return res.status(400).json(knxError(400, 'Bad Request', error.message));
+                }
+                throw error;
+            }
+            const { start, end, limit, cursor } = params;
+
+            let continuation = null;
+            if (cursor !== undefined) {
+                try {
+                    continuation = decodeHistoryCursor(cursor, { id, start, end, limit });
+                } catch (error) {
+                    if (error instanceof HistoryRequestError) {
+                        return res.status(400).json(knxError(400, 'Bad Request', error.message));
+                    }
+                    throw error;
+                }
+            }
+
+            const [allStates, datapointMappings] = await Promise.all([
+                stateEngine.getAllStates(),
+                getDatapointMappings(stateEngine),
+            ]);
+            const datapoint = buildDatapointUnion(datapointMappings, allStates).find(
+                (dp) => stableUuid(dp.datapointId ?? '') === id
+                    || dp.datapointId === id
+                    || dp.ga === id
+                    || stableUuid(dp.ga ?? '') === id,
+            );
+
+            if (!datapoint) {
+                return res.status(404).json(knxError(404, 'Not Found', `Datapoint ${id} not found`));
+            }
+
+            // Include events stored under the synthetic id of the GA (telegrams
+            // received before the mapping existed). Independent of current state.
+            const datapointIds = [...new Set(
+                [datapoint.datapointId, syntheticDatapointId(datapoint.ga)].filter(Boolean),
+            )];
+
+            const asOf = continuation?.asOf ?? await stateEngine.getHistoryAsOf(end);
+
+            // Fetch one extra row to know whether another page exists.
+            const rows = await stateEngine.getHistoryPage({
+                datapointIds,
+                start,
+                asOf,
+                after: continuation?.after ?? null,
+                limit: limit + 1,
+            });
+
+            const hasMore = rows.length > limit;
+            const pageRows = hasMore ? rows.slice(0, limit) : rows;
+            const last = pageRows[pageRows.length - 1];
+
+            const nextCursor = hasMore
+                ? encodeHistoryCursor({ id, start, end, limit, asOf, lastTs: last.ts_key, lastGa: last.ga })
+                : null;
+
+            res.json({
+                meta: {
+                    query: { datapointId: id, start, end, asOf },
+                    page:  { limit, returned: pageRows.length, nextCursor },
+                },
+                data: pageRows.map(toHistoryEventResource),
+            });
+        } catch (error) {
+            logger.error({ msg: 'history-events query failed', error: error.message });
+            res.status(500).json(knxError(500, 'Internal Server Error', error.message));
+        }
     });
 
     // ── GET /api/v2/datapoints/:id/timeseries ─────────────────────────────

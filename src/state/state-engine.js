@@ -422,6 +422,20 @@ export class StateEngine {
     }
 
     /**
+     * Freeze the upper bound of a history traversal: min(end, database now()).
+     */
+    async getHistoryAsOf(end) {
+        return await this.eventStore.getHistoryAsOf(end);
+    }
+
+    /**
+     * Keyset-paginated event history (see EventStore.getHistoryPage).
+     */
+    async getHistoryPage(options) {
+        return await this.eventStore.getHistoryPage(options);
+    }
+
+    /**
      * Subscribe to events
      */
     subscribe(event, callback) {
