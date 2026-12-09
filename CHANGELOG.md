@@ -8,6 +8,9 @@ contributors and users to follow meaningful changes over time.
 Unreleased
 ----------
 
+2026-12-09
+----------
+
 ### Fixed
 
 - **Telegrams with an existing timestamp and group address** — A second event with the
