@@ -10,6 +10,17 @@ Unreleased
 
 ### Fixed
 
+- **Telegrams with an existing timestamp and group address** — A second event with the
+  same `(ts, ga)` violated the primary key of `knx_events`; the failed insert was
+  rethrown, so the current state was not updated and subscribers were not notified
+  for a valid live telegram. Events are now inserted with `ON CONFLICT DO NOTHING`
+  (no schema change): the history keeps the first event, a warning is logged, and the
+  current state and subscribers are updated. Any other storage error no longer
+  prevents the state update either; it is still logged and reported. knx-lens
+  re-imports of already stored telegrams change nothing and are counted as
+  `duplicates` / `totalDuplicates` in the import result instead of `skipped`. A dry run
+  predicts these duplicates with a read-only lookup, taking `deleteExistingForDay` and
+  telegrams repeated within the logs into account. (#90)
 - **`/timeseries` ignored history older than 24 hours** —
   `GET /api/v2/datapoints/{id}/timeseries` loaded the last 24 hours (up to 100,000
   events) and filtered and paged them in memory, so `filter[timestamp]` ranges outside

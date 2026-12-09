@@ -314,6 +314,12 @@ export class StateEngine {
 
     /**
      * Process incoming KNX telegram
+     *
+     * @returns {Promise<{stored: boolean, duplicate: boolean}|undefined>}
+     *   stored: event written to knx_events; duplicate: an event with the same
+     *   (ts, ga) already existed. Imported duplicates do not update the current
+     *   state. Undefined for telegrams without group address.
+     * @throws if storing the event failed (current state is still updated)
      */
     async processTelegram(telegram) {
         const { timestamp, event, source, ga, value, dpt } = telegram;
@@ -354,8 +360,37 @@ export class StateEngine {
                 rawPayload: telegram,
             };
 
-            // Store event in TimescaleDB
-            await this.eventStore.storeEvent(enrichedEvent);
+            // Store event in TimescaleDB. A failed or duplicate insert must not
+            // prevent the current-state update of a valid live telegram (#90).
+            const isImport = Boolean(telegram.importMeta);
+            let stored = false;
+            let storeError = null;
+            try {
+                stored = await this.eventStore.storeEvent(enrichedEvent);
+            } catch (error) {
+                storeError = error;
+                this.logger.error({
+                    msg: 'Failed to store event, updating current state anyway',
+                    ga,
+                    datapointId,
+                    timestamp: enrichedEvent.timestamp,
+                    errorMessage: error.message,
+                });
+            }
+
+            if (!stored && !storeError) {
+                if (isImport) {
+                    // Re-imported telegram: already in the history, nothing else to do
+                    return { stored: false, duplicate: true };
+                }
+                this.logger.warn({
+                    msg: 'Event with identical timestamp and group address already stored; history keeps the first one',
+                    ga,
+                    datapointId,
+                    timestamp: enrichedEvent.timestamp,
+                    value,
+                });
+            }
 
             // Update current state
             await this.stateStore.updateState(datapointId, {
@@ -371,6 +406,11 @@ export class StateEngine {
             this.eventBus.emit(`ga:${ga}`, enrichedEvent);
             this.eventBus.emit(`datapoint:${datapointId}`, enrichedEvent);
 
+            if (storeError) {
+                // State and subscribers are updated; report the lost history entry
+                throw storeError;
+            }
+
             //this.logger.debug(`Processed: ${ga} (${datapointId}) = ${value}`);
             this.logger.debug({
                 msg: '✅ Telegram processed successfully',
@@ -378,6 +418,8 @@ export class StateEngine {
                 datapointId: datapointId,
                 value: value,
             });
+
+            return { stored, duplicate: !stored };
         } catch (error) {
             this.logger.error({
                 msg: 'Error processing telegram',

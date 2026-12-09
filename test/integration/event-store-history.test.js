@@ -54,3 +54,29 @@ test('EventStore.getHistoryPage keyset-paginates [start, asOf) with microsecond 
         const page2 = await store.getHistoryPage({ ...common, after: { ts: last.ts_key, ga: last.ga } });
         assert.deepEqual(page2.map(r => [r.ts_key, r.value_int]), [['2026-11-01T00:00:00.000002Z', '3']]);
     });
+
+test('EventStore.storeEvent keeps the first event for an existing (ts, ga)',
+    { skip: url ? false : 'TEST_DATABASE_URL not set' },
+    async(t) => {
+        const client = new pg.Client({ connectionString: url });
+        await client.connect();
+        t.after(() => client.end());
+
+        await client.query(`
+            CREATE TEMP TABLE knx_events (
+              ts TIMESTAMPTZ NOT NULL, datapoint_id TEXT, ga TEXT NOT NULL,
+              source TEXT, event_type TEXT,
+              value_bool BOOLEAN, value_float DOUBLE PRECISION, value_int BIGINT, value_text TEXT,
+              dpt TEXT, payload JSONB, PRIMARY KEY (ts, ga)
+            )`);
+
+        const store = new EventStore(client);
+        const event = { timestamp: '2026-12-09T08:00:00.000Z', datapointId: 'GA-1', ga: '1/2/3', value: 1, dpt: '5.001' };
+
+        assert.equal(await store.storeEvent(event), true);
+        assert.equal(await store.storeEvent({ ...event, value: 2 }), false);
+        assert.equal(await store.storeEvent({ ...event, ga: '1/2/4', value: 3 }), true);
+
+        const { rows } = await client.query('SELECT ga, value_int FROM knx_events ORDER BY ga');
+        assert.deepEqual(rows, [{ ga: '1/2/3', value_int: '1' }, { ga: '1/2/4', value_int: '3' }]);
+    });

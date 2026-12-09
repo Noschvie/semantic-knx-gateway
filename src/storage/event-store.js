@@ -17,6 +17,12 @@ export class EventStore {
      * - Accepts timestamps as ISO 8601 UTC strings (e.g., '2026-07-13T15:30:00.000Z')
      * - Always stores as UTC in the database
      * - Internal database operations use UTC exclusively
+     *
+     * (ts, ga) is the primary key. An event whose timestamp and group address
+     * already exist is not stored (ON CONFLICT DO NOTHING, see #90).
+     *
+     * @returns {Promise<boolean>} true if the event was stored, false if an
+     *   event with the same (ts, ga) already existed
      */
     async storeEvent(event) {
         const {
@@ -50,6 +56,7 @@ export class EventStore {
             value_bool, value_float, value_int, value_text,
             dpt, payload
           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+          ON CONFLICT DO NOTHING
         `;
 
         const params = [
@@ -76,8 +83,12 @@ export class EventStore {
                 valueType: valueType,
             });
 
-            await this.db.query(query, params);
-            this.logger.debug(`Event stored: ${ga} = ${actualValue}`);
+            const result = await this.db.query(query, params);
+            const stored = result.rowCount === 1;
+            this.logger.debug(stored
+                ? `Event stored: ${ga} = ${actualValue}`
+                : `Event not stored, (ts, ga) already exists: ${ga} @ ${timestamp}`);
+            return stored;
         } catch (error) {
             this.logger.error({
                 msg: 'Failed to store event',
@@ -89,6 +100,32 @@ export class EventStore {
             });
             throw error;
         }
+    }
+
+    /**
+     * Returns which (ts, ga) keys already exist in knx_events. Read-only; used by
+     * the knx-lens import dry run to predict duplicates (#90).
+     *
+     * @param {Array<{timestamp: Date, ga: string}>} keys
+     * @param {number} [chunkSize=5000]
+     * @returns {Promise<Set<string>>} existing keys as `${ISO timestamp}|${ga}`
+     */
+    async findExistingKeys(keys, chunkSize = 5000) {
+        const existing = new Set();
+        for (let i = 0; i < keys.length; i += chunkSize) {
+            const chunk = keys.slice(i, i + chunkSize);
+            const result = await this.db.query(
+                `SELECT e.ts, e.ga
+                   FROM knx_events e
+                   JOIN unnest($1::timestamptz[], $2::text[]) AS k(ts, ga)
+                     ON e.ts = k.ts AND e.ga = k.ga`,
+                [chunk.map(k => k.timestamp), chunk.map(k => k.ga)],
+            );
+            for (const row of result.rows) {
+                existing.add(`${new Date(row.ts).toISOString()}|${row.ga}`);
+            }
+        }
+        return existing;
     }
 
     /**
