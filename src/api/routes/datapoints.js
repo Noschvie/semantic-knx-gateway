@@ -9,6 +9,7 @@ import { paginate, parsePage, stableUuid } from './helpers/knx-iot-uuid.js';
 import { toDatapointResource } from './helpers/knx-iot-transform.js';
 import { decodeValueForKnx, toSpecValue } from './helpers/knx-iot-dpt.js';
 import { parseFilters } from './helpers/knx-iot-filters.js';
+import { hasValidLeadingDateTime, isRfc3339DateTime } from './helpers/rfc3339.js';
 import { createLogger } from '../../utils/logger.js';
 import {
     HistoryRequestError,
@@ -110,7 +111,7 @@ const TIMESTAMP_OPERATORS = new Set(['ge', 'gt', 'le', 'lt', 'eq']);
  * EventStore.getTimeseriesPage(), which applies them in SQL.
  *
  * @param {Array<{key: string, operator: string, values: string[]}>} filters
- * @returns {Array<{operator: string, value: Date}>}
+ * @returns {Array<{operator: string, value: string}>}
  * @throws {Error} with status 400 for unsupported operators or invalid timestamps
  */
 function toTimestampConditions(filters) {
@@ -120,14 +121,19 @@ function toTimestampConditions(filters) {
             if (!TIMESTAMP_OPERATORS.has(operator)) {
                 throw Object.assign(new Error(`Unsupported operator for filter[timestamp]: ${operator}`), { status: 400 });
             }
-            const value = new Date(values[0]);
-            if (values.length !== 1 || Number.isNaN(value.getTime())) {
+            const raw = values[0];
+            const parsed = new Date(raw);
+            // Date rolls impossible dates over (2024-02-30 → 2024-03-01); reject them
+            if (values.length !== 1 || Number.isNaN(parsed.getTime()) || !hasValidLeadingDateTime(raw)) {
                 throw Object.assign(
                     new Error(`filter[timestamp][${operator}] must be a single RFC 3339 timestamp`),
                     { status: 400 },
                 );
             }
-            return { operator, value };
+            // RFC 3339 with offset: pass the string to SQL unchanged, so fractions
+            // beyond milliseconds are not truncated by Date. Other formats accepted
+            // by Date (e.g. without offset) are normalized to UTC as before.
+            return { operator, value: isRfc3339DateTime(raw) ? raw : parsed.toISOString() };
         });
 }
 
@@ -754,8 +760,9 @@ export function datapointsRouter(stateEngine, tunnelManager) {
                     },
                 };
 
-                // Historical DPT as stored with the event (knx_events.dpt)
-                if (event.dpt && event.dpt !== datapoint.dpt) {
+                // Historical DPT as stored with the event (knx_events.dpt). Not for
+                // knx-lens imports: their DPT is the mapping at import time.
+                if (!event.imported && event.dpt && event.dpt !== datapoint.dpt) {
                     item.meta = { 'knx:dptAtCapture': event.dpt };
                 }
 

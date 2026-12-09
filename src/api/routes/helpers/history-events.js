@@ -5,12 +5,12 @@
 // helpers/history-events.js - Request validation, cursor handling and
 // serialization for GET /api/v2/datapoints/:id/history-events (vendor extension, #83)
 
+import { isRfc3339DateTime } from './rfc3339.js';
+
 export const HISTORY_DEFAULT_LIMIT = 500;
 export const HISTORY_MAX_LIMIT = 1000;
 const CURSOR_VERSION = 1;
 
-// RFC 3339 date-time with mandatory offset (Z or ±hh:mm)
-const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/i;
 // Microsecond UTC text produced by PostgreSQL to_char(... 'US')
 const PG_UTC_MICROS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
 
@@ -23,7 +23,8 @@ export class HistoryRequestError extends Error {
 }
 
 function isRfc3339(value) {
-    return typeof value === 'string' && RFC3339.test(value) && !Number.isNaN(Date.parse(value));
+    // Strict field validation: start/end are passed to SQL unchanged
+    return isRfc3339DateTime(value);
 }
 
 function single(value, name) {

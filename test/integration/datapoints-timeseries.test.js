@@ -55,6 +55,7 @@ test('timeseries passes timestamp filters and paging to SQL', async(t) => {
         rows: [
             { timestamp: ts, ga: GA, dpt: '9.001', value: '21.5' },
             { timestamp: ts, ga: GA, dpt: '5.001', value: '42' },
+            { timestamp: ts, ga: GA, dpt: '5.001', value: '43', imported: true },
         ],
     });
     const request = await startServer(t, engine);
@@ -71,18 +72,21 @@ test('timeseries passes timestamp filters and paging to SQL', async(t) => {
     assert.deepEqual(call.datapointIds, [DATAPOINT_ID, 'ga-2-4-0']);
     assert.equal(call.limit, 50);
     assert.equal(call.offset, 100);
-    assert.deepEqual(call.conditions.map(c => [c.operator, c.value.toISOString()]), [
-        ['ge', '2026-11-01T00:00:00.000Z'],
-        ['lt', '2026-11-01T23:00:00.000Z'],
+    // RFC 3339 strings are passed through unchanged (no millisecond truncation)
+    assert.deepEqual(call.conditions, [
+        { operator: 'ge', value: '2026-11-01T00:00:00Z' },
+        { operator: 'lt', value: '2026-11-02T00:00:00+01:00' },
     ]);
 
     // Response format and ids unchanged; DPT at capture only when it differs
-    assert.equal(body.data.length, 2);
+    assert.equal(body.data.length, 3);
     assert.equal(body.data[0].id, stableUuid(`${DATAPOINT_ID}-${ts}`));
     assert.equal(body.data[0].type, 'datapoint');
     assert.equal(body.data[0].attributes.timestamp, '2026-11-01T10:00:00.000Z');
     assert.equal(body.data[0].meta, undefined);
     assert.deepEqual(body.data[1].meta, { 'knx:dptAtCapture': '5.001' });
+    // knx-lens imports: stored DPT is the mapping at import time, not reported
+    assert.equal(body.data[2].meta, undefined);
 });
 
 test('timeseries without timestamp filter keeps the 24-hour default and works without current state', async(t) => {
@@ -96,6 +100,19 @@ test('timeseries without timestamp filter keeps the 24-hour default and works wi
     assert.equal(engine.calls[0].offset, 0);
 });
 
+test('timeseries keeps any fractional precision and normalizes timestamps without offset to UTC', async(t) => {
+    const engine = createFakeStateEngine();
+    const request = await startServer(t, engine);
+
+    const { status } = await request(`/${PUBLIC_ID}/timeseries?filter[timestamp][ge]=2026-11-01T00:00:00.1234567891Z`
+        + '&filter[timestamp][lt]=2026-11-02');
+    assert.equal(status, 200);
+    assert.deepEqual(engine.calls[0].conditions, [
+        { operator: 'ge', value: '2026-11-01T00:00:00.1234567891Z' },
+        { operator: 'lt', value: '2026-11-02T00:00:00.000Z' },
+    ]);
+});
+
 test('timeseries rejects invalid timestamp filters', async(t) => {
     const engine = createFakeStateEngine();
     const request = await startServer(t, engine);
@@ -104,6 +121,9 @@ test('timeseries rejects invalid timestamp filters', async(t) => {
         'filter[timestamp][ge]=yesterday',
         'filter[timestamp][ne]=2026-11-01T00:00:00Z',
         'filter[timestamp][ge]=2026-11-01T00:00:00Z,2026-11-02T00:00:00Z',
+        'filter[timestamp][ge]=2024-02-30T00:00:00Z',
+        'filter[timestamp][ge]=2024-02-30',
+        'filter[timestamp][lt]=2026-11-01T24:00:00Z',
     ]) {
         const { status, body } = await request(`/${PUBLIC_ID}/timeseries?${query}`);
         assert.equal(status, 400, query);

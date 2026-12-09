@@ -173,7 +173,8 @@ export class EventStore {
      *
      * @param {object}   options
      * @param {string[]} options.datapointIds - Datapoint ids to include
-     * @param {Array<{operator: 'ge'|'gt'|'le'|'lt'|'eq', value: Date}>} [options.conditions]
+     * @param {Array<{operator: 'ge'|'gt'|'le'|'lt'|'eq', value: Date|string}>} [options.conditions]
+     *        value: Date or RFC 3339 string (strings keep sub-millisecond precision)
      * @param {number}   options.limit  - Page size
      * @param {number}   options.offset - Number of rows to skip
      * @returns {Promise<{total: number, rows: Array}>}
@@ -196,31 +197,42 @@ export class EventStore {
 
         const where = clauses.join(' AND ');
 
-        const countResult = await this.db.query(
-            `SELECT COUNT(*)::bigint AS total FROM knx_events WHERE ${where}`,
-            params,
-        );
-
+        // Count and page in one statement, so both see the same snapshot.
+        // LEFT JOIN keeps the total when the page is empty.
         const pageParams = [...params, limit, offset];
         const result = await this.db.query(`
-            SELECT
-                ts AS timestamp,
-                datapoint_id,
-                ga,
-                dpt,
-                COALESCE(
-                        value_text,
-                        value_bool::text,
-                        value_float::text,
-                        value_int::text
-                ) AS value
-            FROM knx_events
-            WHERE ${where}
-            ORDER BY ts DESC, ga DESC
-            LIMIT $${pageParams.length - 1} OFFSET $${pageParams.length}
+            WITH total AS (
+                SELECT COUNT(*)::bigint AS n FROM knx_events WHERE ${where}
+            ),
+            page AS (
+                SELECT
+                    ts AS timestamp,
+                    datapoint_id,
+                    ga,
+                    dpt,
+                    COALESCE(
+                            value_text,
+                            value_bool::text,
+                            value_float::text,
+                            value_int::text
+                    ) AS value,
+                    COALESCE(payload ? 'importMeta', false) AS imported
+                FROM knx_events
+                WHERE ${where}
+                ORDER BY ts DESC, ga DESC
+                LIMIT $${pageParams.length - 1} OFFSET $${pageParams.length}
+            )
+            SELECT total.n AS total, page.*
+            FROM total LEFT JOIN page ON true
+            ORDER BY page.timestamp DESC, page.ga DESC
         `, pageParams);
 
-        return { total: Number(countResult.rows[0].total), rows: result.rows };
+        const total = Number(result.rows[0]?.total ?? 0);
+        const rows = result.rows
+            .filter(row => row.timestamp !== null)
+            .map(({ total: _total, ...row }) => row);
+
+        return { total, rows };
     }
 
     /**
@@ -275,7 +287,7 @@ export class EventStore {
                 value_float,
                 value_int,
                 value_text,
-                (payload ? 'importMeta') AS imported
+                COALESCE(payload ? 'importMeta', false) AS imported
             FROM knx_events
             WHERE datapoint_id = ANY($1::text[])
               AND ts >= $2::timestamptz
