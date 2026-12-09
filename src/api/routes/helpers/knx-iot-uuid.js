@@ -30,11 +30,14 @@ export function stableUuid(input) {
 
 /**
  * Normalizes page[number] (0-based, default 0) and page[size] (1–1000, default 100).
+ * page[number] is capped so that number * size stays a safe integer and can be
+ * used as an SQL OFFSET; such pages are beyond any real data and come back empty.
  * @returns {{ number: number, size: number }}
  */
 export function parsePage(pageNumber, pageSize) {
-    const number = Math.max(0, parseInt(pageNumber) || 0);
     const size   = Math.min(1000, Math.max(1, parseInt(pageSize) || 100));
+    const maxNumber = Math.floor(Number.MAX_SAFE_INTEGER / size);
+    const number = Math.min(maxNumber, Math.max(0, parseInt(pageNumber) || 0));
     return { number, size };
 }
 
