@@ -29,12 +29,21 @@ export function stableUuid(input) {
 }
 
 /**
+ * Normalizes page[number] (0-based, default 0) and page[size] (1–1000, default 100).
+ * @returns {{ number: number, size: number }}
+ */
+export function parsePage(pageNumber, pageSize) {
+    const number = Math.max(0, parseInt(pageNumber) || 0);
+    const size   = Math.min(1000, Math.max(1, parseInt(pageSize) || 100));
+    return { number, size };
+}
+
+/**
  * Paginates an array using page[number] and page[size] query parameters.
  * @returns {{ items, total, number, size }}
  */
 export function paginate(items, pageNumber, pageSize) {
-    const num  = Math.max(0, parseInt(pageNumber) || 0);
-    const size = Math.min(1000, Math.max(1, parseInt(pageSize) || 100));
+    const { number: num, size } = parsePage(pageNumber, pageSize);
     const total = items.length;
     const start = num * size;
     return { items: items.slice(start, start + size), total, number: num, size };

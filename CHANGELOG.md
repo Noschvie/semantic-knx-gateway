@@ -8,6 +8,26 @@ contributors and users to follow meaningful changes over time.
 Unreleased
 ----------
 
+### Fixed
+
+- **`/timeseries` ignored history older than 24 hours** —
+  `GET /api/v2/datapoints/{id}/timeseries` loaded the last 24 hours (up to 100,000
+  events) and filtered and paged them in memory, so `filter[timestamp]` ranges outside
+  that window always returned an empty collection. Timestamp filters
+  (`ge`/`gt`/`le`/`lt`/`eq`) and `page[number]`/`page[size]` are now applied in SQL
+  (`EventStore.getTimeseriesPage()`), and `meta.collection.total` counts the requested
+  range. Without `filter[timestamp]` the last 24 hours are returned as before. Invalid
+  timestamps or operators return `400` instead of being ignored. The DPT at capture is
+  read from `knx_events.dpt` instead of one lookup per item. Events stored under the
+  synthetic `ga-…` id are included, and history no longer requires a current state.
+  Response format and item ids are unchanged. (#88)
+- **`filter[...]` query parameters were never recognized** — The regular expression in
+  `parseFilters()` (`src/api/routes/helpers/knx-iot-filters.js`) contained an empty
+  character class and matched no parameter, so all `filter[key]` and
+  `filter[key][operator]` parameters were silently ignored on every endpoint using it
+  (datapoints, functions, locations, timeseries). Filters now take effect as specified;
+  clients that sent filters will receive filtered collections. (#88)
+
 ### Added
 
 - **Datapoint history events API** — New vendor endpoint
