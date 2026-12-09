@@ -25,30 +25,34 @@ test('EventStore.getTimeseriesPage filters and pages in SQL',
               value_bool BOOLEAN, value_float DOUBLE PRECISION, value_int BIGINT, value_text TEXT,
               dpt TEXT, payload JSONB, PRIMARY KEY (ts, ga)
             )`);
-        // 30 days old (outside the 24-hour default window) and recent events
+        // Fixed dates far in the past (never inside the 24-hour default window) and recent events
         await client.query(`
             INSERT INTO knx_events (ts, datapoint_id, ga, value_int, value_bool, dpt) VALUES
-              ('2026-11-01T00:00:00Z',      'GA-1',     '1/1/1', 1,    NULL, '5.001'),
-              ('2026-11-01T06:00:00Z',      'ga-1-1-1', '1/1/1', 2,    NULL, '5.001'),
-              ('2026-11-01T12:00:00Z',      'GA-1',     '1/1/1', NULL, true, '1.001'),
-              ('2026-11-01T12:00:00Z',      'GA-2',     '9/9/9', 99,   NULL, '5.001'),
-              ('2026-11-02T00:00:00Z',      'GA-1',     '1/1/1', 4,    NULL, '5.001'),
+              ('2020-11-01T00:00:00Z',      'GA-1',     '1/1/1', 1,    NULL, '5.001'),
+              ('2020-11-01T06:00:00Z',      'ga-1-1-1', '1/1/1', 2,    NULL, '5.001'),
+              ('2020-11-01T12:00:00Z',      'GA-1',     '1/1/1', NULL, true, '1.001'),
+              ('2020-11-01T12:00:00Z',      'GA-2',     '9/9/9', 99,   NULL, '5.001'),
+              ('2020-11-02T00:00:00Z',      'GA-1',     '1/1/1', 4,    NULL, '5.001'),
               (now() - INTERVAL '1 hour',   'GA-1',     '1/1/1', 5,    NULL, '5.001'),
               (now() - INTERVAL '2 days',   'GA-1',     '1/1/1', 6,    NULL, '5.001')
+        `);
+        await client.query(`
+            INSERT INTO knx_events (ts, datapoint_id, ga, value_int, dpt, payload) VALUES
+              ('2020-12-01T00:00:00.123500Z', 'GA-1', '1/1/1', 7, '5.001', '{"importMeta":{"importedFrom":"knx-lens"}}')
         `);
 
         const store = new EventStore(client);
         const ids = ['GA-1', 'ga-1-1-1'];
         const range = [
-            { operator: 'ge', value: new Date('2026-11-01T00:00:00Z') },
-            { operator: 'lt', value: new Date('2026-11-02T00:00:00Z') },
+            { operator: 'ge', value: new Date('2020-11-01T00:00:00Z') },
+            { operator: 'lt', value: new Date('2020-11-02T00:00:00Z') },
         ];
 
         const page0 = await store.getTimeseriesPage({ datapointIds: ids, conditions: range, limit: 2, offset: 0 });
         assert.equal(page0.total, 3);
-        assert.deepEqual(page0.rows.map(r => [r.timestamp.toISOString(), r.value, r.dpt]), [
-            ['2026-11-01T12:00:00.000Z', 'true', '1.001'],
-            ['2026-11-01T06:00:00.000Z', '2', '5.001'],
+        assert.deepEqual(page0.rows.map(r => [r.timestamp.toISOString(), r.value, r.dpt, r.imported]), [
+            ['2020-11-01T12:00:00.000Z', 'true', '1.001', false],
+            ['2020-11-01T06:00:00.000Z', '2', '5.001', false],
         ]);
 
         const page1 = await store.getTimeseriesPage({ datapointIds: ids, conditions: range, limit: 2, offset: 2 });
@@ -57,7 +61,7 @@ test('EventStore.getTimeseriesPage filters and pages in SQL',
 
         const exact = await store.getTimeseriesPage({
             datapointIds: ids,
-            conditions: [{ operator: 'eq', value: new Date('2026-11-02T00:00:00Z') }],
+            conditions: [{ operator: 'eq', value: new Date('2020-11-02T00:00:00Z') }],
             limit: 10,
             offset: 0,
         });
@@ -66,8 +70,8 @@ test('EventStore.getTimeseriesPage filters and pages in SQL',
         const gtLe = await store.getTimeseriesPage({
             datapointIds: ids,
             conditions: [
-                { operator: 'gt', value: new Date('2026-11-01T00:00:00Z') },
-                { operator: 'le', value: new Date('2026-11-02T00:00:00Z') },
+                { operator: 'gt', value: new Date('2020-11-01T00:00:00Z') },
+                { operator: 'le', value: new Date('2020-11-02T00:00:00Z') },
             ],
             limit: 10,
             offset: 0,
@@ -77,6 +81,33 @@ test('EventStore.getTimeseriesPage filters and pages in SQL',
         const defaultWindow = await store.getTimeseriesPage({ datapointIds: ids, limit: 10, offset: 0 });
         assert.equal(defaultWindow.total, 1);
         assert.deepEqual(defaultWindow.rows.map(r => r.value), ['5']);
+
+        // Sub-millisecond bounds as RFC 3339 strings are compared exactly
+        const micro = await store.getTimeseriesPage({
+            datapointIds: ids,
+            conditions: [
+                { operator: 'gt', value: '2020-12-01T00:00:00.123900Z' },
+                { operator: 'lt', value: '2021-01-01T00:00:00Z' },
+            ],
+            limit: 10,
+            offset: 0,
+        });
+        assert.equal(micro.total, 0);
+        const microGe = await store.getTimeseriesPage({
+            datapointIds: ids,
+            conditions: [
+                { operator: 'ge', value: '2020-12-01T00:00:00.1235Z' },
+                { operator: 'lt', value: '2021-01-01T00:00:00Z' },
+            ],
+            limit: 10,
+            offset: 0,
+        });
+        assert.deepEqual(microGe.rows.map(r => [r.value, r.imported]), [['7', true]]);
+        assert.equal(microGe.rows[0].total, undefined);
+
+        // Empty page beyond the end still reports the total
+        const beyond = await store.getTimeseriesPage({ datapointIds: ids, conditions: range, limit: 2, offset: 10 });
+        assert.deepEqual(beyond, { total: 3, rows: [] });
 
         await assert.rejects(
             store.getTimeseriesPage({ datapointIds: ids, conditions: [{ operator: 'ne', value: new Date() }], limit: 1, offset: 0 }),

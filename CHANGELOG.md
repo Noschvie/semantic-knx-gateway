@@ -21,11 +21,16 @@ Unreleased
   read from `knx_events.dpt` instead of one lookup per item. Events stored under the
   synthetic `ga-…` id are included, and history no longer requires a current state.
   Response format and item ids are unchanged. (#88)
+- **`/timeseries` review follow-ups** — Count and page are read in one SQL statement,
+  so `meta.collection.total` and `data` describe the same snapshot. RFC 3339 filter
+  timestamps are passed to SQL unchanged instead of being truncated to milliseconds.
+  `knx:dptAtCapture` is no longer reported for events imported from knx-lens, whose
+  stored DPT is the mapping at import time (consistent with `history-events`). (#88)
 - **`filter[...]` query parameters were never recognized** — The regular expression in
   `parseFilters()` (`src/api/routes/helpers/knx-iot-filters.js`) contained an empty
   character class and matched no parameter, so all `filter[key]` and
   `filter[key][operator]` parameters were silently ignored on every endpoint using it
-  (datapoints, functions, locations, timeseries). Filters now take effect as specified;
+  (datapoints, devices, functions, locations, sites, timeseries). Filters now take effect as specified;
   clients that sent filters will receive filtered collections. (#88)
 
 ### Added
