@@ -29,6 +29,7 @@ export class ImportJobStore {
                 totalParsed: 0,
                 totalImported: 0,
                 totalSkipped: 0,
+                totalDuplicates: 0,
             },
             result: null,
             error: null,

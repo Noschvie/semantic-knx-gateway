@@ -8,6 +8,67 @@ contributors and users to follow meaningful changes over time.
 Unreleased
 ----------
 
+2026-12-09
+----------
+
+### Fixed
+
+- **Telegrams with an existing timestamp and group address** — A second event with the
+  same `(ts, ga)` violated the primary key of `knx_events`; the failed insert was
+  rethrown, so the current state was not updated and subscribers were not notified
+  for a valid live telegram. Events are now inserted with `ON CONFLICT DO NOTHING`
+  (no schema change): the history keeps the first event, a warning is logged, and the
+  current state and subscribers are updated. Any other storage error no longer
+  prevents the state update either; it is still logged and reported. knx-lens
+  re-imports of already stored telegrams change nothing and are counted as
+  `duplicates` / `totalDuplicates` in the import result instead of `skipped`. A dry run
+  predicts these duplicates with a read-only lookup, taking `deleteExistingForDay` and
+  telegrams repeated within the logs into account. (#90)
+- **`/timeseries` ignored history older than 24 hours** —
+  `GET /api/v2/datapoints/{id}/timeseries` loaded the last 24 hours (up to 100,000
+  events) and filtered and paged them in memory, so `filter[timestamp]` ranges outside
+  that window always returned an empty collection. Timestamp filters
+  (`ge`/`gt`/`le`/`lt`/`eq`) and `page[number]`/`page[size]` are now applied in SQL
+  (`EventStore.getTimeseriesPage()`), and `meta.collection.total` counts the requested
+  range. Without `filter[timestamp]` the last 24 hours are returned as before. Invalid
+  timestamps or operators return `400` instead of being ignored. The DPT at capture is
+  read from `knx_events.dpt` instead of one lookup per item. Events stored under the
+  synthetic `ga-…` id are included, and history no longer requires a current state.
+  Response format and item ids are unchanged. (#88)
+- **`/timeseries` review follow-ups** — Count and page are read in one SQL statement,
+  so `meta.collection.total` and `data` describe the same snapshot. RFC 3339 filter
+  timestamps are passed to SQL unchanged instead of being truncated to milliseconds.
+  `knx:dptAtCapture` is no longer reported for events imported from knx-lens, whose
+  stored DPT is the mapping at import time (consistent with `history-events`). (#88)
+- **Strict timestamp validation** — Impossible calendar dates and times (e.g.
+  `2024-02-30`, `24:00`) in `filter[timestamp]` and in `history-events` `start`/`end`
+  returned `500`, because JavaScript `Date` rolled them over while PostgreSQL rejected
+  them. They now return `400` (`src/api/routes/helpers/rfc3339.js`). RFC 3339 fractions
+  of any length are passed to SQL unchanged. (#83, #88)
+- **`filter[...]` query parameters were never recognized** — The regular expression in
+  `parseFilters()` (`src/api/routes/helpers/knx-iot-filters.js`) contained an empty
+  character class and matched no parameter, so all `filter[key]` and
+  `filter[key][operator]` parameters were silently ignored on every endpoint using it
+  (datapoints, devices, functions, locations, sites, timeseries). Filters now take effect as specified;
+  clients that sent filters will receive filtered collections. (#88)
+
+### Added
+
+- **Datapoint history events API** — New vendor endpoint
+  `GET /api/v2/datapoints/{id}/history-events?start=&end=&limit=&cursor=` returns the
+  stored events of a datapoint for any half-open time range `[start, end)` in ascending
+  order, with typed values, `dptAtCapture` and an import flag. Stateless keyset
+  pagination on `(ts, ga)` with an opaque cursor; the first request freezes the upper
+  bound (`asOf = min(end, now())`), so live events cannot shift results while paging.
+  Includes events stored under the synthetic `ga-…` id and does not require a current
+  state. See `docs/DATAPOINT_HISTORY_EVENTS_API.md`. (#83)
+
+### Documentation
+
+- **OpenAPI: history-events** — Documented the vendor endpoint
+  `GET /datapoints/{datapointId}/history-events` in `docs/knxiot_api_openapi.yaml`
+  (tag `vendor-extensions`), so it appears in `/api/v2/openapi.json` and Swagger UI. (#83)
+
 2026-12-07.1
 ------------
 

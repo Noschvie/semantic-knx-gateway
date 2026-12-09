@@ -7,7 +7,7 @@ consistent developer experience across platforms.
 Checklist
 - [ ] Read the sections below on line endings and Git configuration
 - [ ] Run the recommended commands once after cloning
-- [ ] Follow the release workflow below when publishing from `development` to `main`
+- [ ] Use the **Create Release** workflow (section 7) when publishing from `development` to `main`
 
 1) Line endings (.gitattributes)
 --------------------------------
@@ -75,105 +75,71 @@ git commit -m "Add .gitattributes and normalize line endings"
 
 7) Release workflow (development -> main + tag)
 ------------------------------------------------
-Use this flow when preparing a release from `development` and creating a
-version tag (example: `v2026.06.16`).
+Releases use date-based versions `vYYYY.MM.DD`. A further release on the same
+day gets a sequence number: `vYYYY.MM.DD.1`, `.2`, …
 
-**Step 1: Update CHANGELOG.md (on development branch)**
-```powershell
-# Move all entries from "Unreleased" section to a new dated section (e.g., "2026-06-24")
-# Commit this change on development before proceeding
-git add CHANGELOG.md
-git commit -m "chore: update CHANGELOG.md for v2026.06.24"
-git push origin development
-```
+1. Make sure everything for the release is merged into `development`, CI is
+   green, and the changes are listed under `Unreleased` in `CHANGELOG.md`.
+2. Run **Actions → Create Release → Run workflow** with the version, e.g.
+   `v2026.12.07`. Leave "Use workflow from" on `development` (the default
+   branch); the workflow always releases `development`, the selection only
+   decides which version of the workflow file runs.
 
-**Step 2: Merge development into main and create release tag**
+The workflow stops right away if the version format is invalid or the tag
+already exists.
 
-PowerShell (Windows):
-```powershell
-# in repository root
-git fetch origin
-git switch development
-git pull --ff-only origin development
+The workflow then
 
-# create/update local main and merge development
-git switch main
-git pull --ff-only origin main
-git merge --no-ff development -m "Merge branch 'development' into main"
+1. inserts the release date (with sequence number, if any) as a heading below
+   `Unreleased` in `CHANGELOG.md`, so the collected entries become the release
+   section and an empty `Unreleased` stays on top, and commits this on
+   `development`,
+2. merges `development` into `main`,
+3. creates and pushes the annotated tag,
+4. merges `main` back into `development`,
+5. creates the GitHub release with a link to the changelog,
+6. starts the **Docker Build & Push** workflow for the tag, `main` and
+   `development`.
 
-# create annotated release tag
-git tag -a vYYYY.MM.DD -m "Release vYYYY.MM.DD"
+Step 6 is needed because pushes made with the workflow's `GITHUB_TOKEN` do not
+trigger other workflows. Without it, no images are built for releases. If a
+build has to be repeated, run **Actions → Docker Build & Push → Run workflow**
+and pick the tag or branch.
 
-# publish branch and tag
-git push origin main
-git push origin vYYYY.MM.DD
-```
+Resulting images (`ghcr.io/noschvie/semantic-knx-gateway`):
 
-**Step 3: Sync main back into development**
-
-After the release is published, merge `main` back into `development` to keep branches in sync:
-
-```powershell
-# in repository root
-git fetch origin
-git switch development
-git pull --ff-only origin development
-
-# merge main back into development (for hotfix preparation)
-git merge --no-ff main -m "Merge tag vYYYY.MM.DD back into development"
-
-# publish
-git push origin development
-```
+| Tag | Built from |
+| --- | --- |
+| `2026.12.07`, `2026.12.07.1`, … | release tag (`v` prefix removed) |
+| `latest` | `main` and release tags |
+| `main`, `development` | branch |
+| `sha-<commit>` | every build |
 
 Quick verification after release:
 ```bash
-git --no-pager log --oneline --decorate -n 5
-git tag
-git ls-remote --heads origin main
-git ls-remote --heads origin development
+git fetch origin --tags
+git --no-pager log --oneline --decorate -n 5 origin/main
 git ls-remote --tags origin vYYYY.MM.DD
+docker pull ghcr.io/noschvie/semantic-knx-gateway:YYYY.MM.DD
 ```
 
-Notes:
-- If your working tree is not clean (`git status`), commit or stash first.
-- If your team requires PR-only merges, open a PR from `development` to `main`
-  and create the release tag on the resulting merge commit.
+Manual fallback (only if the workflow cannot be used): run the steps of
+`.github/workflows/create-release.yml` locally — `node
+scripts/update-changelog-for-release.js vYYYY.MM.DD`, commit on
+`development`, merge `development` into `main` with `--no-ff`, create the
+annotated tag, merge `main` back into `development`, push all three and
+create the GitHub release. Pushes with your own credentials trigger the Docker
+builds automatically.
 
 8) Release template (copy/paste)
 --------------------------------
-Use this template for each release to keep communication and documentation
-consistent.
-
 Release checklist (execute in order):
-- [ ] `CHANGELOG.md` updated and committed on `development`
-- [ ] `development` is up to date and green
-- [ ] PR/Merge from `development` to `main` completed
-- [ ] Annotated tag created (`vYYYY.MM.DD`)
-- [ ] `main` and tag pushed to `origin`
-- [ ] **`main` synced back into `development`** (important for hotfix preparation)
-- [ ] Release notes published
-
-Release notes template:
-```markdown
-## vYYYY.MM.DD
-
-### Highlights
-- ...
-
-### Fixes
-- ...
-
-### Internal changes
-- ...
-
-### Breaking changes
-- None
-
-### Verification
-- `main` updated
-- tag `vYYYY.MM.DD` points to the release commit
-```
+- [ ] All changes for the release merged into `development`, CI green
+- [ ] Entries listed under `Unreleased` in `CHANGELOG.md`
+- [ ] **Create Release** run with `vYYYY.MM.DD` (or `vYYYY.MM.DD.N`)
+- [ ] Workflow run green, GitHub release created
+- [ ] Docker builds for the tag, `main` and `development` green
+- [ ] Image `ghcr.io/noschvie/semantic-knx-gateway:YYYY.MM.DD` pullable
 
 IntelliJ IDEA (Windows) — recommended project settings
 ------------------------------------------------------

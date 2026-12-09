@@ -89,6 +89,9 @@ tags:
     description: Endpoints handling subscriptions.
   - name: timeseries
     description: Endpoints handling timeseries data.  
+  - name: vendor-extensions
+    description: |
+      Endpoints of semantic-knx-gateway that are not part of the KNX IoT 3rd Party API specification.
 
 paths:
   /.well-known/knx/idevid:
@@ -2954,6 +2957,187 @@ paths:
       security:
         - OAuth2: [read]
           
+
+  /datapoints/{datapointId}/history-events:
+    get:
+      summary: List stored events of a datapoint for a time range (vendor extension).
+      description: |
+        **Vendor extension of semantic-knx-gateway, not part of the KNX IoT 3rd Party API specification.**
+        See `docs/DATAPOINT_HISTORY_EVENTS_API.md` for details.
+
+        Returns the stored events of one datapoint for the half-open interval `[start, end)`
+        in ascending order of (timestamp, group address), without interpolation or aggregation.
+        There is no total count and no hidden result limit.
+
+        # Pagination
+        Keyset pagination with an opaque cursor. Follow-up requests repeat `start`, `end` and
+        `limit` unchanged and add `cursor` (value of `meta.page.nextCursor`). `nextCursor` is
+        `null` on the last page.
+
+        The first request fixes `asOf = min(end, server time)`; all pages of the traversal
+        query `[start, asOf)`, so events arriving while a client pages cannot shift, duplicate
+        or skip results. The server keeps no state per traversal; cursors do not expire.
+        Backdated imports or deletions that change the range during a traversal are not detected.
+
+        # Values
+        `value` keeps the stored type (`valueType`: boolean, number, string or null) and is not
+        reinterpreted with the current DPT. `dptAtCapture` is the DPT stored with the event;
+        it is `null` for events imported from knx-lens (`meta.imported: true`).
+      tags:
+        - vendor-extensions
+        - timeseries
+      operationId: listDatapointHistoryEvents
+      parameters:
+        - $ref: "#/components/parameters/datapointId"
+        - name: start
+          in: query
+          required: true
+          description: Inclusive lower bound, RFC 3339 date-time with offset (`Z` or `±hh:mm`).
+          schema:
+            type: string
+            format: date-time
+          example: "2026-12-01T00:00:00Z"
+        - name: end
+          in: query
+          required: true
+          description: Exclusive upper bound, RFC 3339 date-time with offset. Must be after `start`.
+          schema:
+            type: string
+            format: date-time
+          example: "2026-12-02T00:00:00Z"
+        - name: limit
+          in: query
+          required: false
+          description: Page size.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 500
+        - name: cursor
+          in: query
+          required: false
+          description: Opaque continuation token from `meta.page.nextCursor` of the previous response.
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        "200":
+          description: One page of stored events.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [meta, data]
+                properties:
+                  meta:
+                    type: object
+                    required: [query, page]
+                    properties:
+                      query:
+                        type: object
+                        required: [datapointId, start, end, asOf]
+                        properties:
+                          datapointId:
+                            type: string
+                            description: Datapoint id as given in the request path.
+                          start:
+                            type: string
+                            format: date-time
+                          end:
+                            type: string
+                            format: date-time
+                          asOf:
+                            type: string
+                            format: date-time
+                            description: Frozen exclusive upper bound of this traversal (UTC, microseconds).
+                      page:
+                        type: object
+                        required: [limit, returned, nextCursor]
+                        properties:
+                          limit:
+                            type: integer
+                          returned:
+                            type: integer
+                          nextCursor:
+                            type: string
+                            nullable: true
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, type, attributes, meta]
+                      properties:
+                        id:
+                          type: string
+                          description: Opaque, stable event id.
+                        type:
+                          type: string
+                          enum: [history-event]
+                        attributes:
+                          type: object
+                          required: [timestamp, value, valueType, dptAtCapture]
+                          properties:
+                            timestamp:
+                              type: string
+                              format: date-time
+                            value:
+                              nullable: true
+                              oneOf:
+                                - type: boolean
+                                - type: number
+                                - type: string
+                            valueType:
+                              type: string
+                              nullable: true
+                              enum: [boolean, number, string, null]
+                            dptAtCapture:
+                              type: string
+                              nullable: true
+                              example: "9.001"
+                        meta:
+                          type: object
+                          required: [ga, imported]
+                          properties:
+                            ga:
+                              type: string
+                              example: "2/4/0"
+                            imported:
+                              type: boolean
+              example:
+                meta:
+                  query:
+                    datapointId: 550e8400-e29b-11d4-a716-446655440000
+                    start: "2026-12-01T00:00:00Z"
+                    end: "2026-12-02T00:00:00Z"
+                    asOf: "2026-12-02T00:00:00.000000Z"
+                  page:
+                    limit: 1
+                    returned: 1
+                    nextCursor: eyJ2IjoxLCJpZCI6Ii4uLiJ9
+                data:
+                  - id: MjAyNi0xMi0wMVQwMDoxNTowMC4xMjM0NTZafDIvNC8w
+                    type: history-event
+                    attributes:
+                      timestamp: "2026-12-01T00:15:00.123Z"
+                      value: 21.4
+                      valueType: number
+                      dptAtCapture: "9.001"
+                    meta:
+                      ga: 2/4/0
+                      imported: false
+        "400":
+          $ref: "#/components/responses/httpStatusBadRequest"
+        "401":
+          $ref: "#/components/responses/httpStatusUnauthorized"
+        "403":
+          $ref: "#/components/responses/httpStatusForbidden"
+        "404":
+          $ref: "#/components/responses/httpStatusNotFound"
+        "500":
+          $ref: "#/components/responses/httpStatusDefaultError"
+      security:
+        - OAuth2: [read]
 
   /datapoints/{datapointId}:
     get:
