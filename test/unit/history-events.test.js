@@ -38,6 +38,8 @@ test('parseHistoryQuery rejects invalid parameters', () => {
         { start: START, end: END, limit: 'abc' },
         { start: [START, START], end: END },                 // repeated parameter
         { start: START, end: END, cursor: '' },
+        { start: '2024-02-30T00:00:00Z', end: END },        // impossible date
+        { start: START, end: '2026-12-01T24:00:00Z' },
     ];
     for (const query of invalid) {
         assert.throws(() => parseHistoryQuery(query), HistoryRequestError, JSON.stringify(query));

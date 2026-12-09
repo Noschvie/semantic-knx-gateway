@@ -165,6 +165,77 @@ export class EventStore {
     }
 
     /**
+     * Offset-paginated timeseries of a datapoint for GET /datapoints/:id/timeseries.
+     *
+     * Timestamp conditions are applied in SQL before counting and paging. Without
+     * any condition the previous default window applies (last 24 hours up to now).
+     * Order: newest first, ties broken by group address.
+     *
+     * @param {object}   options
+     * @param {string[]} options.datapointIds - Datapoint ids to include
+     * @param {Array<{operator: 'ge'|'gt'|'le'|'lt'|'eq', value: Date|string}>} [options.conditions]
+     *        value: Date or RFC 3339 string (strings keep sub-millisecond precision)
+     * @param {number}   options.limit  - Page size
+     * @param {number}   options.offset - Number of rows to skip
+     * @returns {Promise<{total: number, rows: Array}>}
+     */
+    async getTimeseriesPage({ datapointIds, conditions = [], limit, offset }) {
+        const SQL_OPERATORS = { ge: '>=', gt: '>', le: '<=', lt: '<', eq: '=' };
+
+        const params = [datapointIds];
+        const clauses = ['datapoint_id = ANY($1::text[])'];
+
+        if (conditions.length === 0) {
+            clauses.push('ts BETWEEN now() - INTERVAL \'24 hours\' AND now()');
+        }
+        for (const { operator, value } of conditions) {
+            const sqlOperator = SQL_OPERATORS[operator];
+            if (!sqlOperator) throw new Error(`Unsupported timestamp operator: ${operator}`);
+            params.push(value);
+            clauses.push(`ts ${sqlOperator} $${params.length}::timestamptz`);
+        }
+
+        const where = clauses.join(' AND ');
+
+        // Count and page in one statement, so both see the same snapshot.
+        // LEFT JOIN keeps the total when the page is empty.
+        const pageParams = [...params, limit, offset];
+        const result = await this.db.query(`
+            WITH total AS (
+                SELECT COUNT(*)::bigint AS n FROM knx_events WHERE ${where}
+            ),
+            page AS (
+                SELECT
+                    ts AS timestamp,
+                    datapoint_id,
+                    ga,
+                    dpt,
+                    COALESCE(
+                            value_text,
+                            value_bool::text,
+                            value_float::text,
+                            value_int::text
+                    ) AS value,
+                    COALESCE(payload ? 'importMeta', false) AS imported
+                FROM knx_events
+                WHERE ${where}
+                ORDER BY ts DESC, ga DESC
+                LIMIT $${pageParams.length - 1} OFFSET $${pageParams.length}
+            )
+            SELECT total.n AS total, page.*
+            FROM total LEFT JOIN page ON true
+            ORDER BY page.timestamp DESC, page.ga DESC
+        `, pageParams);
+
+        const total = Number(result.rows[0]?.total ?? 0);
+        const rows = result.rows
+            .filter(row => row.timestamp !== null)
+            .map(({ total: _total, ...row }) => row);
+
+        return { total, rows };
+    }
+
+    /**
      * Returns the database time (microsecond precision, UTC text) bounded by an
      * upper limit. Used to freeze the upper bound of a history traversal so that
      * events arriving later cannot shift the result between pages.
@@ -216,7 +287,7 @@ export class EventStore {
                 value_float,
                 value_int,
                 value_text,
-                (payload ? 'importMeta') AS imported
+                COALESCE(payload ? 'importMeta', false) AS imported
             FROM knx_events
             WHERE datapoint_id = ANY($1::text[])
               AND ts >= $2::timestamptz
