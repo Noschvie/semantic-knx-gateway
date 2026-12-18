@@ -1,4 +1,4 @@
-﻿# docker-compose.yml
+# docker-compose.yml
 # Base configuration – shared by all environments.
 # Do NOT use directly. Always combine with an environment overlay:
 #   Development : docker compose -f docker-compose.yml -f docker-compose.dev.yml  up -d

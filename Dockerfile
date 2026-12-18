@@ -41,6 +41,13 @@ RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev
 # Copy bundled code (no src/ needed at runtime)
 COPY --from=builder /app/dist/server.js ./server.js
 
+# Version reported by GET /info and GET /api/v2/health: the release (e.g.
+# 2026.12.18.1) or branch build the workflow passes in. Empty, as with a plain
+# `docker build`, means the version of package.json. Declared last, so a new
+# version does not invalidate the cached layers above.
+ARG VERSION=""
+ENV APP_VERSION=$VERSION
+
 EXPOSE 3000
 
 CMD ["node", "server.js"]

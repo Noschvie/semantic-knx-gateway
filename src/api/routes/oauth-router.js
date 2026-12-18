@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Noschvie
 // KNX Runtime Engine – https://github.com/Noschvie/semantic-knx-gateway.git
 
@@ -145,14 +145,18 @@ function authenticateClient(req) {
     const authHeader = req.headers.authorization ?? '';
     if (authHeader.startsWith('Basic ')) {
         const decoded = Buffer.from(authHeader.slice(6), 'base64').toString('utf8');
-        const [id, secret] = decoded.split(':');
+        // RFC 7617: the user-id must not contain ':', but the password may contain ':'.
+        const sep = decoded.indexOf(':');
+        if (sep < 0) return null;
+        const id = decoded.slice(0, sep);
+        const secret = decoded.slice(sep + 1);
         const cfg = getClientConfig(id);
         if (!cfg) return null;
         // Use length check before timingSafeEqual to avoid buffer length mismatch
-        if (Buffer.byteLength(cfg.secret) !== Buffer.byteLength(secret ?? '')) return null;
+        if (Buffer.byteLength(cfg.secret) !== Buffer.byteLength(secret)) return null;
         const valid = crypto.timingSafeEqual(
             Buffer.from(cfg.secret),
-            Buffer.from(secret ?? ''),
+            Buffer.from(secret),
         );
         return valid ? { clientId: id, config: cfg } : null;
     }

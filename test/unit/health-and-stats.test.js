@@ -168,3 +168,85 @@ test('stats /top-active adds the public resource id next to the existing fields'
         assert.equal(third.id, null);
     });
 });
+
+// Fake events database: answers the three /stats/events queries and records the SQL
+function eventsDb() {
+    const queries = [];
+    return {
+        queries,
+        query: async(sql) => {
+            queries.push(sql);
+            if (/COUNT\(DISTINCT/.test(sql)) {
+                return { rows: [{ total_events: '10', unique_gas: '3', unique_sources: '2', unique_datapoints: '3' }] };
+            }
+            if (/time_bucket/.test(sql)) {
+                return { rows: [
+                    { hour: new Date('2026-12-18T08:00:00Z'), count: '6' },
+                    { hour: new Date('2026-12-18T07:00:00Z'), count: '4' },
+                ] };
+            }
+            return { rows: [{ event_type: 'GroupValue_Write', count: '10' }] };
+        },
+    };
+}
+
+async function getEvents(db, query = '') {
+    return withServer(statisticsRouter(null, db), async(base) => {
+        const res = await fetch(`${base}/events${query}`);
+        return { status: res.status, body: await res.json() };
+    });
+}
+
+test('stats /events without fields returns all parts from all three queries', async() => {
+    const db = eventsDb();
+    const { status, body } = await getEvents(db);
+    assert.equal(status, 200);
+    assert.deepEqual(body.summary, { total_events: 10, unique_gas: 3, unique_sources: 2, unique_datapoints: 3 });
+    assert.equal(body.hourly.length, 2);
+    assert.deepEqual(body.byType, [{ event_type: 'GroupValue_Write', count: '10' }]);
+    assert.equal(db.queries.length, 3);
+});
+
+test('stats /events?fields=hourly skips the DISTINCT and per-type queries', async() => {
+    const db = eventsDb();
+    const { status, body } = await getEvents(db, '?hours=745&fields=hourly');
+    assert.equal(status, 200);
+    assert.equal(db.queries.length, 1);
+    assert.match(db.queries[0], /time_bucket/);
+    assert.deepEqual(body.summary, { total_events: 10 });
+    assert.equal(body.summary.total_events, body.hourly.reduce((sum, h) => sum + h.count, 0));
+    assert.equal('byType' in body, false);
+});
+
+test('stats /events?fields=summary,hourly sends the full summary without a per-type query', async() => {
+    const db = eventsDb();
+    const { body } = await getEvents(db, '?fields=summary,hourly');
+    assert.equal(db.queries.length, 2);
+    assert.equal(body.summary.unique_gas, 3);
+    assert.equal(body.hourly.length, 2);
+    assert.equal('byType' in body, false);
+});
+
+test('stats /events?fields=summary and ?fields=byType return only that part', async() => {
+    const summaryDb = eventsDb();
+    const summary = (await getEvents(summaryDb, '?fields=summary')).body;
+    assert.deepEqual(Object.keys(summary), ['period', 'summary']);
+    assert.equal(summaryDb.queries.length, 1);
+
+    const byTypeDb = eventsDb();
+    const byType = (await getEvents(byTypeDb, '?fields=byType')).body;
+    assert.deepEqual(Object.keys(byType), ['period', 'byType']);
+    assert.equal(byTypeDb.queries.length, 1);
+});
+
+test('stats /events answers 400 with errors[] for an unknown fields value without querying', async() => {
+    for (const query of ['?fields=hourly,bogus', '?fields=', '?fields=Hourly']) {
+        const db = eventsDb();
+        const { status, body } = await getEvents(db, query);
+        assert.equal(status, 400, query);
+        assert.equal(body.errors[0].status, '400');
+        assert.equal(body.errors[0].title, 'Bad Request');
+        assert.equal(body.errors[0].source.parameter, 'fields');
+        assert.equal(db.queries.length, 0);
+    }
+});

@@ -1,0 +1,8 @@
+# Editor settings for all files of the repository (https://editorconfig.org).
+root = true
+
+[*]
+# UTF-8 without a byte-order mark (BOM): a BOM at the start of a file can break
+# shebangs, YAML and tools that expect the file to start with its content.
+charset = utf-8
+insert_final_newline = true

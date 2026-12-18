@@ -1,4 +1,4 @@
-﻿# Changelog
+# Changelog
 
 All notable changes to this project will be documented in this file.
 
@@ -7,6 +7,43 @@ contributors and users to follow meaningful changes over time.
 
 Unreleased
 ----------
+
+2026-12-18.1
+------------
+
+### Added
+
+- **`fields` for `GET /api/v2/stats/events`** — Optional comma-separated list of the
+  parts to compute: `summary`, `hourly`, `byType` (also as repeated parameter). Only the
+  queries for the requested parts run, in parallel. With `hourly` but without `summary`,
+  `summary` holds only `total_events` (the sum of the hourly counts); the `unique_*`
+  members are left out, so the expensive `COUNT(DISTINCT …)` is skipped. Without `fields`
+  the response is unchanged. An unknown value is answered with `400` and a JSON:API
+  `errors[]` body. The endpoint is now documented under the `vendor-extensions` tag of
+  `docs/knxiot_api_openapi.yaml`; it is not part of the KNX IoT 3rd Party API
+  specification. (#110)
+
+### Changed
+
+- **The gateway reports the release it runs** — `GET /info` and `GET /api/v2/health`
+  report the version the Docker image was built from: the release (e.g. `2026.12.18.1`)
+  for a tagged commit, also for the `latest` image of `main`, otherwise the branch with
+  the short commit (e.g. `development-3292af2`). The build passes it in as `VERSION`
+  (`APP_VERSION` in the container). Without it, as with `npm start`, the version of
+  `package.json` is used as before. Release images reported `0.6.0` until now. (#113)
+- **Create Release workflow** — The version input is used only through an environment
+  variable and validated as a whole value, so a crafted multi-line input cannot inject
+  shell commands. (#107)
+- **GHCR cleanup workflow** — Untagged versions are deleted only when no kept tagged image
+  refers to them and they are older than one hour. Before, deleting them could break the
+  per-platform manifests and attestations of multi-arch images. If an image index cannot
+  be read, the job stops before deleting anything. (#107)
+
+### Fixed
+
+- **OAuth client secrets containing `:`** — HTTP Basic credentials at `/oauth/access` are
+  split at the first colon only (RFC 7617), so a client secret with `:` no longer fails
+  with `401 invalid_client`. A header without `:` is rejected. (#108)
 
 2026-12-18
 ----------

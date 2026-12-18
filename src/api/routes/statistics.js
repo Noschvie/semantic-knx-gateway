@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Noschvie
 // KNX Runtime Engine – https://github.com/Noschvie/semantic-knx-gateway.git
 
@@ -7,7 +7,7 @@ import { formatTimestamp } from '../../utils/timezone.js';
 import { formatDPTValue } from '../../utils/dpt-formatter.js';
 import { createLogger } from '../../utils/logger.js';
 import { bearer } from '../middleware/oauth-bearer.js';
-import { StatisticsStore } from '../../storage/statistics-store.js';
+import { StatisticsStore, EVENT_STATISTICS_FIELDS } from '../../storage/statistics-store.js';
 import { stableUuid } from './helpers/knx-iot-uuid.js';
 
 const logger = createLogger('routes.statistics');
@@ -48,6 +48,23 @@ function parseDPTs(raw, defaultVal = '9.001') {
     return raw ? String(raw).trim() : defaultVal;
 }
 
+// Comma-separated `fields` of /stats/events (repeated parameters are merged).
+// Returns the requested parts, or { error } naming the invalid values.
+function parseEventFields(raw) {
+    if (raw === undefined) return { fields: EVENT_STATISTICS_FIELDS };
+    const values = (Array.isArray(raw) ? raw : [raw])
+        .flatMap(v => (typeof v === 'string' ? v.split(',') : [v]))
+        .map(v => (typeof v === 'string' ? v.trim() : v));
+    const invalid = values.filter(v => !EVENT_STATISTICS_FIELDS.includes(v));
+    if (invalid.length > 0) {
+        return {
+            error: `Unknown fields value ${invalid.map(v => JSON.stringify(v)).join(', ')}. `
+                + `Valid values: ${EVENT_STATISTICS_FIELDS.join(', ')}.`,
+        };
+    }
+    return { fields: [...new Set(values)] };
+}
+
 export function statisticsRouter(stateEngine, db) {
     const router = Router();
 
@@ -83,27 +100,43 @@ export function statisticsRouter(stateEngine, db) {
     });
 
     // GET /api/v2/stats/events - Event statistics
+    // Optional ?fields=summary,hourly,byType limits the queries that are run.
     router.get('/events', bearer('read'), async(req, res) => {
         try {
             const hours = parseHours(req.query.hours);
+            const { fields, error } = parseEventFields(req.query.fields);
+            if (error) {
+                return res.status(400).json({
+                    errors: [{
+                        status: '400',
+                        title: 'Bad Request',
+                        detail: error,
+                        source: { parameter: 'fields' },
+                    }],
+                });
+            }
             const since = new Date(Date.now() - hours * 60 * 60 * 1000);
             const store = new StatisticsStore(db);
-            const stats = await store.getEventStatistics(hours);
+            const stats = await store.getEventStatistics(hours, fields);
 
-            res.json({
+            const body = {
                 period: {
                     hours,
                     since:    formatTimestamp(since),
                     sinceISO: since.toISOString(),
                 },
-                summary: stats.summary,
-                hourly: stats.hourly.map(row => ({
+            };
+            if (stats.summary) body.summary = stats.summary;
+            if (stats.hourly) {
+                body.hourly = stats.hourly.map(row => ({
                     hour:    formatTimestamp(row.hour),
                     hourISO: row.hour,
                     count:   row.count,
-                })),
-                byType: stats.byType,
-            });
+                }));
+            }
+            if (stats.byType) body.byType = stats.byType;
+
+            res.json(body);
         } catch (error) {
             sendStatsError(res, error, 'event statistics');
         }
