@@ -12,7 +12,8 @@ Unreleased
 
 - **Docker build fails when the release tags cannot be fetched** — Before, a failing
   tag fetch was ignored, and a release image could report the branch with the short
-  commit (e.g. `main-bd6a557`) instead of its release. (#113)
+  commit (e.g. `main-bd6a557`) instead of its release. A repository without release
+  tags, such as a fork, still builds with the branch version. (#113)
 
 2026-12-18.1
 ------------
