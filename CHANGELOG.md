@@ -8,6 +8,9 @@ contributors and users to follow meaningful changes over time.
 Unreleased
 ----------
 
+2026-12-18.1
+------------
+
 ### Added
 
 - **`fields` for `GET /api/v2/stats/events`** — Optional comma-separated list of the
