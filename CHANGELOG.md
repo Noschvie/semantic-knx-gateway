@@ -22,6 +22,12 @@ Unreleased
 
 ### Changed
 
+- **The gateway reports the release it runs** — `GET /info` and `GET /api/v2/health`
+  report the version the Docker image was built from: the release (e.g. `2026.12.18.1`)
+  for a tagged commit, also for the `latest` image of `main`, otherwise the branch with
+  the short commit (e.g. `development-3292af2`). The build passes it in as `VERSION`
+  (`APP_VERSION` in the container). Without it, as with `npm start`, the version of
+  `package.json` is used as before. Release images reported `0.6.0` until now. (#113)
 - **Create Release workflow** — The version input is used only through an environment
   variable and validated as a whole value, so a crafted multi-line input cannot inject
   shell commands. (#107)
