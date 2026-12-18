@@ -46,9 +46,10 @@ Unreleased
 
 ### Notes
 
-- Event retention: the gateway has no automatic retention policy; events are only removed
-  by `POST /api/v2/database/purge`. The 31-day daily chart works as long as no purge
-  preset shorter than 31 days is used.
+- Event retention: the gateway has no automatic retention policy. Events are removed by
+  `POST /api/v2/database/purge` and, for the imported day, by
+  `POST /api/v2/import/knx-lens` with `deleteExistingForDay: true`. The 31-day daily
+  chart works as long as no purge preset shorter than 31 days is used.
 - A5.4 (`bucket=hour|day` and `tz` for `/stats/events`) is optional in #98 and not part
   of this change.
 

@@ -490,19 +490,23 @@ export class StatisticsStore {
                 WHERE e.ts >= $1
             ),
             activity AS (
+                -- Plain aggregates only (no ARRAY_AGG): memory stays independent of
+                -- the number of events in the window.
                 SELECT mapped_id,
-                       (ARRAY_AGG(raw_id ORDER BY ts DESC))[1] AS raw_id,
-                       (ARRAY_AGG(ga ORDER BY ts DESC))[1]     AS ga,
-                       COUNT(*)                                AS event_count,
-                       MAX(ts)                                 AS last_event
+                       CASE WHEN mapped_id IS NULL THEN raw_id END AS raw_id,
+                       MAX(ga)                                     AS ga,
+                       COUNT(*)                                    AS event_count,
+                       MAX(ts)                                     AS last_event
                 FROM attributed
-                GROUP BY mapped_id, CASE WHEN mapped_id IS NULL THEN COALESCE(raw_id, ga) END
+                GROUP BY mapped_id,
+                         CASE WHEN mapped_id IS NULL THEN raw_id END,
+                         CASE WHEN mapped_id IS NULL AND raw_id IS NULL THEN ga END
                 ORDER BY event_count DESC, last_event DESC
                 LIMIT $2
             )
             SELECT COALESCE(a.mapped_id, a.raw_id) AS datapoint_id,
                    a.mapped_id IS NOT NULL          AS mapped,
-                   a.ga,
+                   COALESCE(dm.ga, a.ga)            AS ga,
                    a.event_count,
                    a.last_event,
                    cs.value_decoded AS current_value,
@@ -515,7 +519,7 @@ export class StatisticsStore {
                     FROM current_state s
                     WHERE s.datapoint_id = COALESCE(a.mapped_id, a.raw_id)
                        -- runtime state under a synthetic id on the same group address
-                       OR (s.ga = a.ga
+                       OR (s.ga = COALESCE(dm.ga, a.ga)
                            AND NOT EXISTS (SELECT 1 FROM datapoint_mappings o
                                            WHERE o.datapoint_id = s.datapoint_id)
                            AND (a.mapped_id IS NULL

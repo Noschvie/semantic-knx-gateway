@@ -80,6 +80,29 @@ test('health check does not hang on an unresponsive database', async() => {
     assert.equal(report.status, 'down');
 });
 
+test('health check does not pile up queries while the database hangs', async() => {
+    let calls = 0;
+    let answer;
+    const slowDb = { query: () => { calls++; return new Promise(resolve => { answer = resolve; }); } };
+    const args = { db: slowDb, tunnelManager: connectedTunnel, semanticEngine: {}, timeoutMs: 20 };
+
+    const first = await buildHealthReport(args);
+    assert.deepEqual(check(first, 'database'), { name: 'database', status: 'error', detail: 'unreachable' });
+
+    // The first query is still pending: no second query, reported as unresponsive.
+    const second = await buildHealthReport(args);
+    assert.equal(calls, 1);
+    assert.deepEqual(check(second, 'database'), { name: 'database', status: 'error', detail: 'unresponsive' });
+
+    // Once the database answers again, the next poll checks again.
+    answer({ rows: [] });
+    await new Promise(resolve => setImmediate(resolve));
+    slowDb.query = async() => { calls++; return { rows: [] }; };
+    const third = await buildHealthReport(args);
+    assert.equal(calls, 2);
+    assert.equal(check(third, 'database').status, 'ok');
+});
+
 test('GET / answers 200 with the report even when the database is down', async() => {
     const router = healthRouter({ db: failingDb, tunnelManager: lostTunnel, semanticEngine: null });
     await withServer(router, async(base) => {

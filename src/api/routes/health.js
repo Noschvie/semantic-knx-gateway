@@ -18,13 +18,30 @@ const DB_CHECK_TIMEOUT_MS = 3000;
 // which part is broken. `detail` is a fixed text and never contains raw error
 // messages, hosts or credentials.
 
+// Database checks still waiting for an answer, per database client. A query that
+// outlives the deadline cannot be cancelled from here, so while one is pending no
+// new one is started: repeated polls during an outage cannot pile up hanging
+// queries in the connection pool.
+const pendingDbChecks = new WeakMap();
+
 async function checkDatabase(db, timeoutMs) {
+    if (pendingDbChecks.has(db)) {
+        return { name: 'database', status: 'error', detail: 'unresponsive' };
+    }
+
+    const query = Promise.resolve().then(() => db.query('SELECT 1'));
+    pendingDbChecks.set(db, query);
+    query.then(
+        () => pendingDbChecks.delete(db),
+        () => pendingDbChecks.delete(db),
+    );
+
     let timer;
     try {
         const timeout = new Promise((_, reject) => {
             timer = setTimeout(() => reject(new Error('timeout')), timeoutMs);
         });
-        await Promise.race([db.query('SELECT 1'), timeout]);
+        await Promise.race([query, timeout]);
         return { name: 'database', status: 'ok', detail: 'connected' };
     } catch (err) {
         logger.warn({ msg: 'Health check: database unreachable', error: err?.message });
