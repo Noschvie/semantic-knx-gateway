@@ -34,7 +34,7 @@ Depending on the agreement, a commercial license may provide:
 
 To discuss commercial licensing options, support agreements, or custom development services, please contact the author.
 
-**Author:** Norbert Schlemmer (Noschvie)
+**Author:** Noschvie (https://github.com/Noschvie)
 
 Please include the following information in your inquiry:
 
