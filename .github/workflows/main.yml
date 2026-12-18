@@ -36,14 +36,16 @@ jobs:
       # release tag of the built commit without the "v" (also for the main build
       # the Create Release workflow starts for the tagged commit), otherwise the
       # branch with the short commit, e.g. development-3292af2. Ref names come in
-      # through the environment, never into the script source.
+      # through the environment, never into the script source. A failing tag
+      # fetch fails the build: otherwise a release image would silently report
+      # the branch version instead of its release.
       - name: Determine version
         id: version
         env:
           REF_NAME: ${{ github.ref_name }}
           HEAD_REF: ${{ github.head_ref }}
         run: |
-          git fetch --quiet --depth=1 origin '+refs/tags/v*:refs/tags/v*' || true
+          git fetch --quiet --depth=1 origin '+refs/tags/v*:refs/tags/v*'
           tag=$(git tag --points-at HEAD | grep -E '^v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$' | sort -V | tail -n 1 || true)
           if [ -n "$tag" ]; then
             version="${tag#v}"
