@@ -338,7 +338,7 @@ export class TunnelManager {
             // Exponential backoff: 2s, 4s, 6s, ..., up to 30s
             delay = Math.min(
                 INITIAL_RECONNECT_DELAY_MS * this.reconnectAttempts,
-                MAX_RECONNECT_DELAY_MS
+                MAX_RECONNECT_DELAY_MS,
             );
             this.logger.info(
                 `⏳ Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts}/${this.maxReconnectAttempts})`,

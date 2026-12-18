@@ -36,7 +36,7 @@ export class DptHistoryManager {
             await this.db.query(
                 `INSERT INTO dpt_change_log (datapoint_id, ga, old_dpt, new_dpt, changed_by, reason)
                  VALUES ($1, $2, $3, $4, $5, $6)`,
-                [datapointId, ga, oldDpt || null, newDpt, changedBy, reason]
+                [datapointId, ga, oldDpt || null, newDpt, changedBy, reason],
             );
 
             this.logger.info(
@@ -60,14 +60,14 @@ export class DptHistoryManager {
                 `SELECT new_dpt FROM v_dpt_history
                  WHERE ga = $1 AND changed_at <= $2 AND (valid_until IS NULL OR valid_until > $2)
                  LIMIT 1`,
-                [ga, new Date(timestamp)]
+                [ga, new Date(timestamp)],
             );
 
             if (result.rows.length === 0) {
                 // No change log entry – check current mapping
                 const mappingResult = await this.db.query(
-                    `SELECT dpt FROM datapoint_mappings WHERE ga = $1`,
-                    [ga]
+                    'SELECT dpt FROM datapoint_mappings WHERE ga = $1',
+                    [ga],
                 );
                 return mappingResult.rows[0]?.dpt || null;
             }
@@ -98,7 +98,7 @@ export class DptHistoryManager {
                  FROM v_dpt_history
                  WHERE ga = $1
                  ORDER BY changed_at ASC`,
-                [ga]
+                [ga],
             );
 
             return result.rows;
@@ -211,7 +211,7 @@ export class DptHistoryManager {
                     COUNT(DISTINCT datapoint_id) as datapoints_with_changes,
                     MAX(changed_at) as last_change,
                     STRING_AGG(DISTINCT changed_by, ', ') as change_authors
-                 FROM dpt_change_log`
+                 FROM dpt_change_log`,
             );
 
             return result.rows[0] || {

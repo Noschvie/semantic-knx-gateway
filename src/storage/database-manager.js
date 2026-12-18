@@ -155,7 +155,7 @@ export class DatabaseManager {
                 for (const row of hypertablesResult.rows) {
                     const compressionRatio = await this.#getCompressionRatio(
                         row.hypertable_schema,
-                        row.hypertable_name
+                        row.hypertable_name,
                     );
                     hypertableInfo[row.hypertable_name] = {
                         chunk_count: Number(row.chunk_count),
@@ -169,7 +169,7 @@ export class DatabaseManager {
             } catch (err) {
                 this.logger.debug(
                     'TimescaleDB extension not available or no hypertables found',
-                    { error: err.message }
+                    { error: err.message },
                 );
             }
 
@@ -195,7 +195,7 @@ export class DatabaseManager {
                     const latest = row.latest;
                     if (earliest && latest) {
                         const coverageDays = Math.ceil(
-                            (latest - earliest) / (1000 * 60 * 60 * 24)
+                            (latest - earliest) / (1000 * 60 * 60 * 24),
                         );
                         eventTimeline = {
                             total_events: this.#parseInt(row.total_count),
@@ -467,7 +467,7 @@ export class DatabaseManager {
                     jobId, 'purge', preset, thresholdDate, preset === 'purge_all',
                     false, executedBy, startedAt, startedAt, 'running',
                     ['knx_events', 'subscription_events'],
-                ]
+                ],
             );
 
             // Get row counts before deletion
@@ -487,14 +487,14 @@ export class DatabaseManager {
 
             const deleteKnxResult = await txn.query(
                 'DELETE FROM knx_events WHERE ts < $1',
-                [thresholdDate]
+                [thresholdDate],
             );
             const knxRowsDeleted = deleteKnxResult.rowCount;
 
             // Delete from subscription_events
             const deleteSubResult = await txn.query(
                 'DELETE FROM subscription_events WHERE ts < $1',
-                [thresholdDate]
+                [thresholdDate],
             );
             const subRowsDeleted = deleteSubResult.rowCount;
 
@@ -619,7 +619,7 @@ export class DatabaseManager {
 
             // Get size before
             const sizeBefore = await txn.query(
-                'SELECT pg_database_size(current_database()) as size'
+                'SELECT pg_database_size(current_database()) as size',
             );
             const sizeBeforeBytes = this.#parseInt(sizeBefore.rows[0].size);
 
@@ -632,8 +632,8 @@ export class DatabaseManager {
                 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
                 [
                     jobId, 'optimize', false, executedBy, startedAt, startedAt,
-                    'running', ['knx_events', 'current_state', 'subscription_events']
-                ]
+                    'running', ['knx_events', 'current_state', 'subscription_events'],
+                ],
             );
 
             // Execute VACUUM
@@ -727,7 +727,7 @@ export class DatabaseManager {
             // Get total count
             const countResult = await this.db.query(
                 `SELECT COUNT(*) as total FROM database_maintenance_log ${whereClause}`,
-                params
+                params,
             );
             const total = this.#parseInt(countResult.rows[0].total);
 
@@ -737,7 +737,7 @@ export class DatabaseManager {
                  ${whereClause}
                  ORDER BY created_at DESC
                  LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
-                [...params, limit, offset]
+                [...params, limit, offset],
             );
 
             const cleanupJobs = result.rows.map(row => ({

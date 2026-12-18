@@ -363,8 +363,8 @@ export function statisticsRouter(stateEngine, db) {
                     errors: [{
                         status: '404',
                         title: 'Not Found',
-                        detail: `Datapoint '${datapointId}' not found in the database`
-                    }]
+                        detail: `Datapoint '${datapointId}' not found in the database`,
+                    }],
                 });
             }
 
