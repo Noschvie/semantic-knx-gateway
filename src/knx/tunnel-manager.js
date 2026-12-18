@@ -34,6 +34,7 @@ export class TunnelManager {
         this.healthCheckTimer = null;
         this.isConnected = false;
         this.isConnecting = false;
+        this.connectionChangedAt = null; // Date of the last connected/disconnected transition
 
         // ===== BUS PROTECTION =====
         // KNX_DISABLED: do not open the tunnel at all
@@ -152,6 +153,7 @@ export class TunnelManager {
     onConnected() {
         this.logger.info('✅ KNX Tunnel connected');
         this.isConnected = true;
+        this.connectionChangedAt = new Date();
         this.reconnectAttempts = 0;
 
         if (this.reconnectTimer) {
@@ -185,6 +187,7 @@ export class TunnelManager {
         if (this.isConnected) {
             this.logger.warn('❌ KNX Tunnel disconnected');
             this.isConnected = false;
+            this.connectionChangedAt = new Date();
 
             // Stop health check
             this.stopHealthCheck();
