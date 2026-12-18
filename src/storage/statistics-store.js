@@ -309,204 +309,210 @@ export class StatisticsStore {
     /**
      * Get all comprehensive statistics for GET /api/v2/stats
      * @returns {Promise<Object>} Complete stats object
+     * @throws {Error} On database errors (the caller reports and logs them)
      */
     async getAllStats() {
-        try {
-            // Count records in all tables
-            const [events, states, datapoints, resources] = await Promise.all([
-                this.db.query('SELECT COUNT(*) as count FROM knx_events'),
-                this.db.query('SELECT COUNT(*) as count FROM current_state'),
-                this.db.query('SELECT COUNT(*) as count FROM datapoint_mappings'),
-                this.db.query('SELECT COUNT(*) as count FROM semantic_resources'),
-            ]);
+        // Count records in all tables
+        const [events, states, datapoints, resources] = await Promise.all([
+            this.db.query('SELECT COUNT(*) as count FROM knx_events'),
+            this.db.query('SELECT COUNT(*) as count FROM current_state'),
+            this.db.query('SELECT COUNT(*) as count FROM datapoint_mappings'),
+            this.db.query('SELECT COUNT(*) as count FROM semantic_resources'),
+        ]);
 
-            // Get date range of events
-            const eventRange = await this.db.query(`
-                SELECT MIN(ts) as first_event, MAX(ts) as last_event
-                FROM knx_events
-            `);
+        // Get date range of events
+        const eventRange = await this.db.query(`
+            SELECT MIN(ts) as first_event, MAX(ts) as last_event
+            FROM knx_events
+        `);
 
-            // Get most active group addresses (24h window)
-            const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
-            const topGAs = await this.db.query(`
-                SELECT ga, COUNT(*) as event_count, MAX(ts) as last_seen
-                FROM knx_events
-                WHERE ts >= $1
-                GROUP BY ga
-                ORDER BY event_count DESC LIMIT 10
-            `, [twentyFourHoursAgo]);
+        // Get most active group addresses (24h window)
+        const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+        const topGAs = await this.db.query(`
+            SELECT ga, COUNT(*) as event_count, MAX(ts) as last_seen
+            FROM knx_events
+            WHERE ts >= $1
+            GROUP BY ga
+            ORDER BY event_count DESC LIMIT 10
+        `, [twentyFourHoursAgo]);
 
-            // Get database size
-            const dbSize = await this.db.query(`
-                SELECT pg_size_pretty(pg_database_size(current_database())) as size
-            `);
+        // Get database size
+        const dbSize = await this.db.query(`
+            SELECT pg_size_pretty(pg_database_size(current_database())) as size
+        `);
 
-            const firstEvent = eventRange.rows[0]?.first_event;
-            const lastEvent = eventRange.rows[0]?.last_event;
+        const firstEvent = eventRange.rows[0]?.first_event;
+        const lastEvent = eventRange.rows[0]?.last_event;
 
-            return {
-                counts: {
-                    events: this.#parseInt(events.rows[0].count),
-                    states: this.#parseInt(states.rows[0].count),
-                    datapointMappings: this.#parseInt(datapoints.rows[0].count),
-                    semanticResources: this.#parseInt(resources.rows[0].count),
-                },
-                eventRange: {
-                    firstEvent,
-                    lastEvent,
-                },
-                topGroupAddresses: topGAs.rows.map(row => ({
-                    ga: row.ga,
-                    eventCount: this.#parseInt(row.event_count),
-                    lastSeen: row.last_seen,
-                })),
-                dbSize: dbSize.rows[0]?.size || 'N/A',
-            };
-        } catch (err) {
-            this.logger.error('Failed to get all stats', { error: err.message });
-            return {
-                counts: { events: 0, states: 0, datapointMappings: 0, semanticResources: 0 },
-                eventRange: { firstEvent: null, lastEvent: null },
-                topGroupAddresses: [],
-                dbSize: 'N/A',
-            };
-        }
+        return {
+            counts: {
+                events: this.#parseInt(events.rows[0].count),
+                states: this.#parseInt(states.rows[0].count),
+                datapointMappings: this.#parseInt(datapoints.rows[0].count),
+                semanticResources: this.#parseInt(resources.rows[0].count),
+            },
+            eventRange: {
+                firstEvent,
+                lastEvent,
+            },
+            topGroupAddresses: topGAs.rows.map(row => ({
+                ga: row.ga,
+                eventCount: this.#parseInt(row.event_count),
+                lastSeen: row.last_seen,
+            })),
+            dbSize: dbSize.rows[0]?.size || 'N/A',
+        };
     }
 
+    /**
+     * Get event statistics for the last `hours` hours
+     * @param {number} hours - Period length in hours
+     * @returns {Promise<Object>} Event statistics
+     * @throws {Error} On database errors (the caller reports and logs them)
+     */
     async getEventStatistics(hours = 24) {
-        try {
-            const since = new Date(Date.now() - hours * 60 * 60 * 1000);
+        const since = new Date(Date.now() - hours * 60 * 60 * 1000);
 
-            const stats = await this.db.query(`
-                SELECT COUNT(*)                     as total_events,
-                       COUNT(DISTINCT ga)           as unique_gas,
-                       COUNT(DISTINCT source)       as unique_sources,
-                       COUNT(DISTINCT datapoint_id) as unique_datapoints
-                FROM knx_events
-                WHERE ts >= $1
-            `, [since]);
+        const stats = await this.db.query(`
+            SELECT COUNT(*)                     as total_events,
+                   COUNT(DISTINCT ga)           as unique_gas,
+                   COUNT(DISTINCT source)       as unique_sources,
+                   COUNT(DISTINCT datapoint_id) as unique_datapoints
+            FROM knx_events
+            WHERE ts >= $1
+        `, [since]);
 
-            // Events per hour
-            const hourly = await this.db.query(`
-                SELECT time_bucket('1 hour', ts) AS hour, COUNT(*) as count
-                FROM knx_events
-                WHERE ts >= $1
-                GROUP BY hour
-                ORDER BY hour DESC
-            `, [since]);
+        // Events per hour
+        const hourly = await this.db.query(`
+            SELECT time_bucket('1 hour', ts) AS hour, COUNT(*) as count
+            FROM knx_events
+            WHERE ts >= $1
+            GROUP BY hour
+            ORDER BY hour DESC
+        `, [since]);
 
-            // Events by type
-            const byType = await this.db.query(`
-                SELECT event_type, COUNT(*) as count
-                FROM knx_events
-                WHERE ts >= $1
-                GROUP BY event_type
-            `, [since]);
+        // Events by type
+        const byType = await this.db.query(`
+            SELECT event_type, COUNT(*) as count
+            FROM knx_events
+            WHERE ts >= $1
+            GROUP BY event_type
+        `, [since]);
 
-            return {
-                summary: {
-                    total_events: this.#parseInt(stats.rows[0]?.total_events),
-                    unique_gas: this.#parseInt(stats.rows[0]?.unique_gas),
-                    unique_sources: this.#parseInt(stats.rows[0]?.unique_sources),
-                    unique_datapoints: this.#parseInt(stats.rows[0]?.unique_datapoints),
-                },
-                hourly: hourly.rows.map(row => ({
-                    hour: row.hour,
-                    count: this.#parseInt(row.count),
-                })),
-                byType: byType.rows,
-            };
-        } catch (err) {
-            this.logger.error('Failed to get event statistics', { error: err.message });
-            return { summary: {}, hourly: [], byType: [] };
-        }
+        return {
+            summary: {
+                total_events: this.#parseInt(stats.rows[0]?.total_events),
+                unique_gas: this.#parseInt(stats.rows[0]?.unique_gas),
+                unique_sources: this.#parseInt(stats.rows[0]?.unique_sources),
+                unique_datapoints: this.#parseInt(stats.rows[0]?.unique_datapoints),
+            },
+            hourly: hourly.rows.map(row => ({
+                hour: row.hour,
+                count: this.#parseInt(row.count),
+            })),
+            byType: byType.rows,
+        };
     }
 
     /**
      * Get current state statistics
      * @returns {Promise<Object>} State statistics
+     * @throws {Error} On database errors (the caller reports and logs them)
      */
     async getStateStatistics() {
-        try {
-            const stats = await this.db.query(`
-                SELECT COUNT(*)                                    as total_states,
-                       COUNT(DISTINCT ga)                          as unique_gas,
-                       COUNT(DISTINCT source)                      as unique_sources,
-                       COUNT(CASE WHEN dpt IS NOT NULL THEN 1 END) as states_with_dpt,
-                       MIN(updated_at)                             as oldest_update,
-                       MAX(updated_at)                             as newest_update
-                FROM current_state
-            `);
+        const stats = await this.db.query(`
+            SELECT COUNT(*)                                    as total_states,
+                   COUNT(DISTINCT ga)                          as unique_gas,
+                   COUNT(DISTINCT source)                      as unique_sources,
+                   COUNT(CASE WHEN dpt IS NOT NULL THEN 1 END) as states_with_dpt,
+                   MIN(updated_at)                             as oldest_update,
+                   MAX(updated_at)                             as newest_update
+            FROM current_state
+        `);
 
-            // States by DPT
-            const byDpt = await this.db.query(`
-                SELECT COALESCE(dpt, 'unknown') as dpt, COUNT(*) as count
-                FROM current_state
-                GROUP BY dpt
-                ORDER BY count DESC
-                    LIMIT 10
-            `);
+        // States by DPT
+        const byDpt = await this.db.query(`
+            SELECT COALESCE(dpt, 'unknown') as dpt, COUNT(*) as count
+            FROM current_state
+            GROUP BY dpt
+            ORDER BY count DESC
+                LIMIT 10
+        `);
 
-            const summary = stats.rows[0];
-            return {
-                summary: {
-                    total_states: this.#parseInt(summary?.total_states),
-                    unique_gas: this.#parseInt(summary?.unique_gas),
-                    unique_sources: this.#parseInt(summary?.unique_sources),
-                    states_with_dpt: this.#parseInt(summary?.states_with_dpt),
-                    oldest_update: summary?.oldest_update,
-                    newest_update: summary?.newest_update,
-                },
-                byDpt: byDpt.rows,
-            };
-        } catch (err) {
-            this.logger.error('Failed to get state statistics', { error: err.message });
-            return { summary: {}, byDpt: [] };
-        }
+        const summary = stats.rows[0];
+        return {
+            summary: {
+                total_states: this.#parseInt(summary?.total_states),
+                unique_gas: this.#parseInt(summary?.unique_gas),
+                unique_sources: this.#parseInt(summary?.unique_sources),
+                states_with_dpt: this.#parseInt(summary?.states_with_dpt),
+                oldest_update: summary?.oldest_update,
+                newest_update: summary?.newest_update,
+            },
+            byDpt: byDpt.rows,
+        };
     }
 
     /**
-     * Get top active datapoints for a given time period
+     * Get top active datapoints for a given time period.
+     * Events are grouped per datapoint (events without a datapoint mapping per group
+     * address), so a group address shared by several datapoints is not counted twice.
      * @param {Date} startTime - Start timestamp
      * @param {number} limit - Maximum results
      * @returns {Promise<Array>} Top datapoints with event counts and current values
+     * @throws {Error} On database errors (the caller reports and logs them)
      */
     async getTopActiveDatapoints(startTime, limit = 20) {
-        try {
-            const active = await this.db.query(`
-                SELECT e.ga,
-                       e.datapoint_id,
-                       COUNT(*)  as event_count,
-                       MAX(e.ts) as last_event,
-                       (SELECT s.value_decoded
-                        FROM current_state s
-                        WHERE s.ga = e.ga
-                        ORDER BY s.updated_at DESC
-                                    LIMIT 1 ) as current_value,
-                    dm.name as datapoint_name,
-                    dm.dpt
+        const active = await this.db.query(`
+            WITH activity AS (
+                SELECT e.datapoint_id,
+                       (ARRAY_AGG(e.ga ORDER BY e.ts DESC))[1] AS ga,
+                       COUNT(*)                                AS event_count,
+                       MAX(e.ts)                               AS last_event
                 FROM knx_events e
-                    LEFT JOIN datapoint_mappings dm
-                ON dm.ga = e.ga
                 WHERE e.ts >= $1
-                GROUP BY e.ga, e.datapoint_id, dm.name, dm.dpt
-                ORDER BY event_count DESC
-                    LIMIT $2
-            `, [startTime, limit]);
+                GROUP BY e.datapoint_id, CASE WHEN e.datapoint_id IS NULL THEN e.ga END
+                ORDER BY event_count DESC, last_event DESC
+                LIMIT $2
+            )
+            SELECT COALESCE(a.datapoint_id, dm.datapoint_id) AS datapoint_id,
+                   a.ga,
+                   a.event_count,
+                   a.last_event,
+                   cs.value_decoded AS current_value,
+                   dm.name          AS datapoint_name,
+                   dm.dpt
+            FROM activity a
+                LEFT JOIN LATERAL (
+                    SELECT m.datapoint_id, m.name, m.dpt
+                    FROM datapoint_mappings m
+                    WHERE CASE WHEN a.datapoint_id IS NOT NULL
+                               THEN m.datapoint_id = a.datapoint_id
+                               ELSE m.ga = a.ga END
+                    ORDER BY m.datapoint_id
+                    LIMIT 1
+                ) dm ON TRUE
+                LEFT JOIN LATERAL (
+                    SELECT s.value_decoded
+                    FROM current_state s
+                    WHERE CASE WHEN a.datapoint_id IS NOT NULL
+                               THEN s.datapoint_id = a.datapoint_id
+                               ELSE s.ga = a.ga END
+                    ORDER BY s.updated_at DESC
+                    LIMIT 1
+                ) cs ON TRUE
+            ORDER BY a.event_count DESC, a.last_event DESC
+        `, [startTime, limit]);
 
-            return active.rows.map(row => ({
-                ga: row.ga,
-                datapointId: row.datapoint_id,
-                eventCount: this.#parseInt(row.event_count),
-                lastEvent: row.last_event,
-                currentValue: row.current_value,
-                datapointName: row.datapoint_name,
-                dpt: row.dpt,
-            }));
-        } catch (err) {
-            this.logger.error('Failed to get top active datapoints', { error: err.message });
-            return [];
-        }
+        return active.rows.map(row => ({
+            ga: row.ga,
+            datapointId: row.datapoint_id,
+            eventCount: this.#parseInt(row.event_count),
+            lastEvent: row.last_event,
+            currentValue: row.current_value,
+            datapointName: row.datapoint_name,
+            dpt: row.dpt,
+        }));
     }
 
     /**

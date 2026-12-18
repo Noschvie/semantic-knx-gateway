@@ -8,6 +8,7 @@ import swaggerUi from 'swagger-ui-express';
 
 import { createLogger } from '../utils/logger.js';
 import { formatTimestamp } from '../utils/timezone.js';
+import { VERSION } from '../utils/version.js';
 
 import { datapointsRouter } from './routes/datapoints.js';
 import { eventsRouter } from './routes/events.js';
@@ -23,6 +24,7 @@ import { subscriptionsRouter } from './routes/subscriptions.js';
 import { CallbackDispatcher } from './routes/subscription-dispatcher.js';
 import { oauthRouter } from './routes/oauth-router.js';
 import { createDatabaseRouter } from './routes/database.js';
+import { healthRouter } from './routes/health.js';
 import { createImportRouter } from './routes/import.js';
 import { SubscriptionStore } from '../storage/subscription-store.js';
 import { MessagingWebSocketServer } from './routes/messaging-websocket-server.js';
@@ -351,7 +353,7 @@ export class RestAPI {
         this.app.get('/info', (req, res) => {
             res.json({
                 name: 'Semantic KNX Runtime Engine',
-                version: '0.1.0',
+                version: VERSION,
                 features: {
                     knxRuntime: true,
                     stateEngine: true,
@@ -362,6 +364,7 @@ export class RestAPI {
                 },
                 endpoints: {
                     stats: `${API_BASE}/stats`,
+                    health: `${API_BASE}/health`,
                     datapoints: `${API_BASE}/datapoints`,
                     events: `${API_BASE}/events`,
                     devices: `${API_BASE}/devices`,
@@ -413,6 +416,11 @@ export class RestAPI {
         this.app.use(`${API_BASE}/subscriptions`, subscriptionsRouter(this.subscriptionStore, this.stateEngine));
 
         this.app.use(`${API_BASE}/stats`, statisticsRouter(this.stateEngine, this.db));
+        this.app.use(`${API_BASE}/health`, healthRouter({
+            db: this.db,
+            tunnelManager: this.tunnelManager,
+            semanticEngine: this.semanticEngine,
+        }));
         this.app.use(`${API_BASE}/events`, eventsRouter(this.stateEngine, this.db));
         this.app.use(`${API_BASE}/semantic`, semanticRouter(this.semanticEngine));
         this.app.use(`${API_BASE}/database`, createDatabaseRouter(this.db));
