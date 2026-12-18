@@ -150,7 +150,9 @@ export function statisticsRouter(stateEngine, db) {
                     sinceISO: since.toISOString(),
                 },
                 datapoints: datapoints.map(dp => ({
-                    id:            dp.datapointId ? stableUuid(dp.datapointId) : null,
+                    // Public resource id only for datapoints the REST API exposes;
+                    // unattributed events (no unique mapping) have none.
+                    id:            dp.mapped ? stableUuid(dp.datapointId) : null,
                     ga:            dp.ga,
                     datapointId:   dp.datapointId,
                     eventCount:    dp.eventCount,

@@ -18,8 +18,8 @@ Unreleased
   (the database check times out after 3 s). `detail` is a fixed text without raw error
   messages. `GET /health` stays lean for Docker health checks. (#98)
 - **Public resource ID in `GET /api/v2/stats/top-active`** — Each entry has an `id`
-  (the resource ID used by `/api/v2/datapoints/{id}`; `null` for events without a
-  datapoint mapping). All existing fields are unchanged. (#98)
+  (the resource ID used by `/api/v2/datapoints/{id}`; `null` for events that cannot be
+  attributed to a mapped datapoint). All existing fields are unchanged. (#98)
 
 ### Changed
 
@@ -40,7 +40,9 @@ Unreleased
   joined to `datapoint_mappings` by group address, so two datapoints on the same address
   multiplied the rows and the same address appeared more than once. Events are now
   grouped per datapoint and joined by datapoint ID; the current value is read per
-  datapoint. (#98)
+  datapoint. Events stored under a synthetic runtime ID (e.g. `ga-2-4-0`) or without
+  datapoint ID are attributed to the mapped datapoint of their group address, as
+  `/api/v2/datapoints` does, when exactly one mapping has that address. (#98)
 
 ### Notes
 

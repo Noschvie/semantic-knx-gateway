@@ -121,16 +121,18 @@ test('stats /top-active adds the public resource id next to the existing fields'
     const db = {
         query: async() => ({
             rows: [
-                { datapoint_id: 'dp-1', ga: '1/1/1', event_count: '7', last_event: lastEvent, current_value: '21.5',
-                    datapoint_name: 'Temp', dpt: '9.001' },
-                { datapoint_id: null, ga: '9/9/9', event_count: '2', last_event: lastEvent, current_value: null,
-                    datapoint_name: null, dpt: null },
+                { datapoint_id: 'dp-1', mapped: true, ga: '1/1/1', event_count: '7', last_event: lastEvent,
+                    current_value: '21.5', datapoint_name: 'Temp', dpt: '9.001' },
+                { datapoint_id: null, mapped: false, ga: '9/9/9', event_count: '2', last_event: lastEvent,
+                    current_value: null, datapoint_name: null, dpt: null },
+                { datapoint_id: 'ga-8-8-8', mapped: false, ga: '8/8/8', event_count: '1', last_event: lastEvent,
+                    current_value: null, datapoint_name: null, dpt: null },
             ],
         }),
     };
     await withServer(statisticsRouter(null, db), async(base) => {
         const body = await (await fetch(`${base}/top-active`)).json();
-        const [first, second] = body.datapoints;
+        const [first, second, third] = body.datapoints;
         assert.equal(first.id, stableUuid('dp-1'));
         assert.equal(first.datapointId, 'dp-1');
         assert.equal(first.ga, '1/1/1');
@@ -138,5 +140,8 @@ test('stats /top-active adds the public resource id next to the existing fields'
         assert.equal(first.datapointName, 'Temp');
         assert.equal(first.lastEventISO, lastEvent.toISOString());
         assert.equal(second.id, null);
+        // A synthetic runtime id is not a datapoint of the REST API: no public id.
+        assert.equal(third.datapointId, 'ga-8-8-8');
+        assert.equal(third.id, null);
     });
 });

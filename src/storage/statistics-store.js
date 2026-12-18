@@ -455,27 +455,53 @@ export class StatisticsStore {
 
     /**
      * Get top active datapoints for a given time period.
-     * Events are grouped per datapoint (events without a datapoint mapping per group
-     * address), so a group address shared by several datapoints is not counted twice.
+     *
+     * Events are attributed to the datapoint the REST API exposes (see
+     * buildDatapointUnion in routes/datapoints.js): first by their datapoint_id,
+     * otherwise by their group address. Events with a synthetic runtime id (e.g.
+     * "ga-2-4-0", stored before the mapping was loaded) or without datapoint_id thus
+     * count for the mapped datapoint of their group address. Attribution by group
+     * address only happens when exactly one mapping has that address; otherwise the
+     * events stay unattributed instead of being credited to an arbitrary datapoint.
+     * Unattributed events are grouped per runtime id, or per group address without one.
+     *
      * @param {Date} startTime - Start timestamp
      * @param {number} limit - Maximum results
-     * @returns {Promise<Array>} Top datapoints with event counts and current values
+     * @returns {Promise<Array>} Top datapoints with event counts and current values;
+     *   `mapped` tells whether `datapointId` is a datapoint exposed by the REST API
      * @throws {Error} On database errors (the caller reports and logs them)
      */
     async getTopActiveDatapoints(startTime, limit = 20) {
         const active = await this.db.query(`
-            WITH activity AS (
-                SELECT e.datapoint_id,
-                       (ARRAY_AGG(e.ga ORDER BY e.ts DESC))[1] AS ga,
-                       COUNT(*)                                AS event_count,
-                       MAX(e.ts)                               AS last_event
+            WITH unique_ga AS (
+                SELECT ga, MIN(datapoint_id) AS datapoint_id
+                FROM datapoint_mappings
+                GROUP BY ga
+                HAVING COUNT(*) = 1
+            ),
+            attributed AS (
+                SELECT e.ts,
+                       e.ga,
+                       e.datapoint_id                        AS raw_id,
+                       COALESCE(m.datapoint_id, u.datapoint_id) AS mapped_id
                 FROM knx_events e
+                    LEFT JOIN datapoint_mappings m ON m.datapoint_id = e.datapoint_id
+                    LEFT JOIN unique_ga u ON m.datapoint_id IS NULL AND u.ga = e.ga
                 WHERE e.ts >= $1
-                GROUP BY e.datapoint_id, CASE WHEN e.datapoint_id IS NULL THEN e.ga END
+            ),
+            activity AS (
+                SELECT mapped_id,
+                       (ARRAY_AGG(raw_id ORDER BY ts DESC))[1] AS raw_id,
+                       (ARRAY_AGG(ga ORDER BY ts DESC))[1]     AS ga,
+                       COUNT(*)                                AS event_count,
+                       MAX(ts)                                 AS last_event
+                FROM attributed
+                GROUP BY mapped_id, CASE WHEN mapped_id IS NULL THEN COALESCE(raw_id, ga) END
                 ORDER BY event_count DESC, last_event DESC
                 LIMIT $2
             )
-            SELECT COALESCE(a.datapoint_id, dm.datapoint_id) AS datapoint_id,
+            SELECT COALESCE(a.mapped_id, a.raw_id) AS datapoint_id,
+                   a.mapped_id IS NOT NULL          AS mapped,
                    a.ga,
                    a.event_count,
                    a.last_event,
@@ -483,22 +509,20 @@ export class StatisticsStore {
                    dm.name          AS datapoint_name,
                    dm.dpt
             FROM activity a
-                LEFT JOIN LATERAL (
-                    SELECT m.datapoint_id, m.name, m.dpt
-                    FROM datapoint_mappings m
-                    WHERE CASE WHEN a.datapoint_id IS NOT NULL
-                               THEN m.datapoint_id = a.datapoint_id
-                               ELSE m.ga = a.ga END
-                    ORDER BY m.datapoint_id
-                    LIMIT 1
-                ) dm ON TRUE
+                LEFT JOIN datapoint_mappings dm ON dm.datapoint_id = a.mapped_id
                 LEFT JOIN LATERAL (
                     SELECT s.value_decoded
                     FROM current_state s
-                    WHERE CASE WHEN a.datapoint_id IS NOT NULL
-                               THEN s.datapoint_id = a.datapoint_id
-                               ELSE s.ga = a.ga END
-                    ORDER BY s.updated_at DESC
+                    WHERE s.datapoint_id = COALESCE(a.mapped_id, a.raw_id)
+                       -- runtime state under a synthetic id on the same group address
+                       OR (s.ga = a.ga
+                           AND NOT EXISTS (SELECT 1 FROM datapoint_mappings o
+                                           WHERE o.datapoint_id = s.datapoint_id)
+                           AND (a.mapped_id IS NULL
+                                OR EXISTS (SELECT 1 FROM unique_ga u
+                                           WHERE u.datapoint_id = a.mapped_id)))
+                    ORDER BY (s.datapoint_id = COALESCE(a.mapped_id, a.raw_id)) DESC NULLS LAST,
+                             s.updated_at DESC
                     LIMIT 1
                 ) cs ON TRUE
             ORDER BY a.event_count DESC, a.last_event DESC
@@ -507,6 +531,7 @@ export class StatisticsStore {
         return active.rows.map(row => ({
             ga: row.ga,
             datapointId: row.datapoint_id,
+            mapped: row.mapped === true,
             eventCount: this.#parseInt(row.event_count),
             lastEvent: row.last_event,
             currentValue: row.current_value,
