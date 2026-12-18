@@ -5,12 +5,29 @@
 import { Router } from 'express';
 import { formatTimestamp } from '../../utils/timezone.js';
 import { formatDPTValue } from '../../utils/dpt-formatter.js';
+import { createLogger } from '../../utils/logger.js';
 import { bearer } from '../middleware/oauth-bearer.js';
 import { StatisticsStore } from '../../storage/statistics-store.js';
+import { stableUuid } from './helpers/knx-iot-uuid.js';
+
+const logger = createLogger('routes.statistics');
 
 // ── Vendor-Extension: Statistics Endpoints ────────────────────────────────────────
 // These endpoints are NOT defined in the KNX IoT spec.
 // Registered under /api/v2/stats/...
+
+// Reports a failed statistics query as HTTP 500 so clients can tell a failure from
+// "no data". The error is logged here (once); the response carries no internal details.
+function sendStatsError(res, error, what) {
+    logger.error({ msg: `Failed to get ${what}`, error: error?.message });
+    res.status(500).json({
+        errors: [{
+            status: '500',
+            title: 'Internal Server Error',
+            detail: `The ${what} could not be retrieved.`,
+        }],
+    });
+}
 
 function parseHours(raw, defaultVal = 24, max = 8760) {
     const n = parseInt(raw);
@@ -61,7 +78,7 @@ export function statisticsRouter(stateEngine, db) {
                 },
             });
         } catch (error) {
-            res.status(500).json({ errors: [{ status: '500', title: 'Internal Server Error', detail: error.message }] });
+            sendStatsError(res, error, 'database statistics');
         }
     });
 
@@ -88,7 +105,7 @@ export function statisticsRouter(stateEngine, db) {
                 byType: stats.byType,
             });
         } catch (error) {
-            res.status(500).json({ errors: [{ status: '500', title: 'Internal Server Error', detail: error.message }] });
+            sendStatsError(res, error, 'event statistics');
         }
     });
 
@@ -112,7 +129,7 @@ export function statisticsRouter(stateEngine, db) {
                 byDpt: stats.byDpt,
             });
         } catch (error) {
-            res.status(500).json({ errors: [{ status: '500', title: 'Internal Server Error', detail: error.message }] });
+            sendStatsError(res, error, 'state statistics');
         }
     });
 
@@ -133,6 +150,9 @@ export function statisticsRouter(stateEngine, db) {
                     sinceISO: since.toISOString(),
                 },
                 datapoints: datapoints.map(dp => ({
+                    // Public resource id only for datapoints the REST API exposes;
+                    // unattributed events (no unique mapping) have none.
+                    id:            dp.mapped ? stableUuid(dp.datapointId) : null,
                     ga:            dp.ga,
                     datapointId:   dp.datapointId,
                     eventCount:    dp.eventCount,
@@ -144,7 +164,7 @@ export function statisticsRouter(stateEngine, db) {
                 })),
             });
         } catch (error) {
-            res.status(500).json({ errors: [{ status: '500', title: 'Internal Server Error', detail: error.message }] });
+            sendStatsError(res, error, 'top active datapoints');
         }
     });
 
@@ -343,8 +363,8 @@ export function statisticsRouter(stateEngine, db) {
                     errors: [{
                         status: '404',
                         title: 'Not Found',
-                        detail: `Datapoint '${datapointId}' not found in the database`
-                    }]
+                        detail: `Datapoint '${datapointId}' not found in the database`,
+                    }],
                 });
             }
 

@@ -19,7 +19,7 @@
 
 import fs from 'fs';
 import path from 'path';
-import { createTunnelOptions } from './tunnel-options.js';
+import { createTunnelOptions } from '../../src/knx/tunnel-options.js';
 
 // ===== Test Infrastructure =====
 
@@ -73,7 +73,7 @@ class TestLogger {
         console.log(`[${timestamp()}] ${colors.yellow}⚠${colors.reset} [${this.testName}] ${msg}`);
     }
 
-    debug(msg) {
+    debug(_msg) {
         // Suppress debug logs in tests
     }
 
@@ -123,7 +123,8 @@ function assertThrows(fn, expectedMsg, msg) {
     } catch (e) {
         if (expectedMsg && !e.message.includes(expectedMsg)) {
             throw new Error(
-                `${msg || 'Wrong exception'}: expected "${expectedMsg}", got "${e.message}"`
+                `${msg || 'Wrong exception'}: expected "${expectedMsg}", got "${e.message}"`,
+                { cause: e },
             );
         }
     }
@@ -144,7 +145,8 @@ testCase('KNX_SECURE_ENABLED unset, KNX_HOST_PROTOCOL unset → defaults to Tunn
     const opts = createTunnelOptions(logger);
 
     assertEqual(opts.hostProtocol, 'TunnelUDP', 'Protocol should be TunnelUDP');
-    assertFalse(opts.isSecureKNXEnabled, 'isSecureKNXEnabled should be false');
+    // Classic mode leaves isSecureKNXEnabled unset (KNXUltimate default: not secure).
+    assertFalse(opts.isSecureKNXEnabled ?? false, 'isSecureKNXEnabled should not be enabled');
     assertEqual(opts.ipAddr, '192.168.1.1', 'ipAddr mismatch');
     assertEqual(opts.ipPort, 3671, 'ipPort mismatch');
 });
@@ -160,7 +162,8 @@ testCase('KNX_SECURE_ENABLED=false, KNX_HOST_PROTOCOL=TunnelUDP → Classic Tunn
     const opts = createTunnelOptions(logger);
 
     assertEqual(opts.hostProtocol, 'TunnelUDP', 'Protocol should be TunnelUDP');
-    assertFalse(opts.isSecureKNXEnabled, 'isSecureKNXEnabled should be false');
+    // Classic mode leaves isSecureKNXEnabled unset (KNXUltimate default: not secure).
+    assertFalse(opts.isSecureKNXEnabled ?? false, 'isSecureKNXEnabled should not be enabled');
 });
 
 section('Test 2: Classic Mode (TunnelTCP) – Explicit TCP Configuration');
@@ -176,7 +179,8 @@ testCase('KNX_SECURE_ENABLED=false, KNX_HOST_PROTOCOL=TunnelTCP → Classic Tunn
     const opts = createTunnelOptions(logger);
 
     assertEqual(opts.hostProtocol, 'TunnelTCP', 'Protocol should be TunnelTCP');
-    assertFalse(opts.isSecureKNXEnabled, 'isSecureKNXEnabled should be false');
+    // Classic mode leaves isSecureKNXEnabled unset (KNXUltimate default: not secure).
+    assertFalse(opts.isSecureKNXEnabled ?? false, 'isSecureKNXEnabled should not be enabled');
 });
 
 section('Test 3: Secure Mode – Valid Keyring Setup');
@@ -204,12 +208,12 @@ testCase('KNX_SECURE_ENABLED=true, valid keyring file, valid password → Secure
     assertEqual(
         opts.secureTunnelConfig.knxkeys_file_path,
         keyringPath,
-        'Keyring file path mismatch'
+        'Keyring file path mismatch',
     );
     assertEqual(
         opts.secureTunnelConfig.knxkeys_password,
         'test-password',
-        'Keyring password mismatch'
+        'Keyring password mismatch',
     );
 
     // Cleanup
@@ -230,7 +234,7 @@ testCase('KNX_SECURE_ENABLED=true, no KNX_KEYRING_FILE → throws error', () => 
     assertThrows(
         () => createTunnelOptions(logger),
         'KNX_KEYRING_FILE',
-        'Should throw error for missing KNX_KEYRING_FILE'
+        'Should throw error for missing KNX_KEYRING_FILE',
     );
 });
 
@@ -252,7 +256,7 @@ testCase('KNX_SECURE_ENABLED=true, no KNX_KEYRING_PASSWORD → throws error', ()
     assertThrows(
         () => createTunnelOptions(logger),
         'KNX_KEYRING_PASSWORD',
-        'Should throw error for missing KNX_KEYRING_PASSWORD'
+        'Should throw error for missing KNX_KEYRING_PASSWORD',
     );
 
     // Cleanup
@@ -273,7 +277,7 @@ testCase('KNX_SECURE_ENABLED=true, keyring file does not exist → throws error'
     assertThrows(
         () => createTunnelOptions(logger),
         'not found on disk',
-        'Should throw error for nonexistent keyring file'
+        'Should throw error for nonexistent keyring file',
     );
 });
 
@@ -356,12 +360,12 @@ const pct = total > 0 ? Math.round((passedTests / total) * 100) : 0;
 
 if (failedTests === 0) {
     console.log(
-        `${colors.green}${colors.bold}✓ All ${passedTests} tests passed (${pct}%)${colors.reset}`
+        `${colors.green}${colors.bold}✓ All ${passedTests} tests passed (${pct}%)${colors.reset}`,
     );
     process.exit(0);
 } else {
     console.log(
-        `${colors.red}${colors.bold}✗ ${failedTests} of ${total} tests failed (${pct}% passed)${colors.reset}`
+        `${colors.red}${colors.bold}✗ ${failedTests} of ${total} tests failed (${pct}% passed)${colors.reset}`,
     );
     process.exit(1);
 }

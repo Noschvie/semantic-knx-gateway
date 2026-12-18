@@ -16,10 +16,10 @@
 set -e
 
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
-TEST_FILE="$SCRIPT_DIR/test-tunnel-options.js"
+TEST_FILE="$SCRIPT_DIR/../unit/test-tunnel-options.js"
 
 if [[ ! -f "$TEST_FILE" ]]; then
-    echo "Error: test-tunnel-options.js not found in $SCRIPT_DIR"
+    echo "Error: $TEST_FILE not found"
     exit 1
 fi
 

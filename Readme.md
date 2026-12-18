@@ -98,6 +98,25 @@ To enable full auto-tuning instead, add `cgroup_memory=1 cgroup_enable=memory` t
 
 ---
 
+## Development
+
+```bash
+npm run lint              # ESLint
+npm run test:unit         # unit tests (test/unit)
+npm run test:integration  # integration tests (test/integration), need PostgreSQL
+npm test                  # unit + integration
+```
+
+PostgreSQL-backed tests are skipped unless `TEST_DATABASE_URL` is set. Those tests use temporary tables (`pg_temp`), so an empty database is enough:
+
+```bash
+TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres npm run test:integration
+```
+
+CI runs lint, unit and integration tests (PostgreSQL service container) in `.github/workflows/test.yml`.
+
+---
+
 ## Roadmap
 
 | Phase | Description                                                   | Status         |

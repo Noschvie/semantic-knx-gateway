@@ -8,6 +8,54 @@ contributors and users to follow meaningful changes over time.
 Unreleased
 ----------
 
+2026-12-18
+----------
+
+### Added
+
+- **`GET /api/v2/health`** — Vendor endpoint (scope `read`) for the web GUI with individual
+  checks `database`, `knx` and `semantic`, each `ok`, `warn` or `error`. The overall status
+  is `healthy` (all `ok`), `degraded` (KNX connection or semantic layer not `ok`, including
+  a deliberately disabled tunnel or missing TTL file) or `down` (database unreachable).
+  The endpoint always answers `200` with the check results, even if the database is down
+  (the database check times out after 3 s). `detail` is a fixed text without raw error
+  messages. `GET /health` stays lean for Docker health checks. (#98)
+- **Public resource ID in `GET /api/v2/stats/top-active`** — Each entry has an `id`
+  (the resource ID used by `/api/v2/datapoints/{id}`; `null` for events that cannot be
+  attributed to a mapped datapoint). All existing fields are unchanged. (#98)
+
+### Changed
+
+- **Statistics endpoints report failures instead of zeros** — `GET /api/v2/stats`,
+  `/stats/events`, `/stats/states` and `/stats/top-active` now answer `500` with a
+  JSON:API `errors[]` body (without internal details) when a database query fails.
+  Previously they returned `200` with `0`, empty arrays or `N/A`, which looked like an
+  installation without events. An empty result now always means "no data". The error is
+  logged once, in the route. `StatisticsStore.getAllStats`, `getEventStatistics`,
+  `getStateStatistics` and `getTopActiveDatapoints` throw instead of returning
+  fallback values. (#98)
+- **`version` in `GET /info`** now comes from `package.json` instead of the hard-coded
+  `0.1.0`. (#98)
+
+### Fixed
+
+- **`/stats/top-active` counted events twice for a shared group address** — Events were
+  joined to `datapoint_mappings` by group address, so two datapoints on the same address
+  multiplied the rows and the same address appeared more than once. Events are now
+  grouped per datapoint and joined by datapoint ID; the current value is read per
+  datapoint. Events stored under a synthetic runtime ID (e.g. `ga-2-4-0`) or without
+  datapoint ID are attributed to the mapped datapoint of their group address, as
+  `/api/v2/datapoints` does, when exactly one mapping has that address. (#98)
+
+### Notes
+
+- Event retention: the gateway has no automatic retention policy. Events are removed by
+  `POST /api/v2/database/purge` and, for the imported day, by
+  `POST /api/v2/import/knx-lens` with `deleteExistingForDay: true`. The 31-day daily
+  chart works as long as no purge preset shorter than 31 days is used.
+- A5.4 (`bucket=hour|day` and `tz` for `/stats/events`) is optional in #98 and not part
+  of this change.
+
 2026-12-09
 ----------
 
