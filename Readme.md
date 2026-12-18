@@ -107,7 +107,7 @@ npm run test:integration  # integration tests (test/integration), need PostgreSQ
 npm test                  # unit + integration
 ```
 
-Integration tests skip themselves unless `TEST_DATABASE_URL` is set. They use temporary tables (`pg_temp`), so an empty database is enough:
+PostgreSQL-backed tests are skipped unless `TEST_DATABASE_URL` is set. Those tests use temporary tables (`pg_temp`), so an empty database is enough:
 
 ```bash
 TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres npm run test:integration

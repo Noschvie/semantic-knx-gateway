@@ -11,7 +11,7 @@
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
     "test": "npm run test:unit && npm run test:integration",
-    "test:unit": "node --test test/unit/*.test.js",
+    "test:unit": "node --test test/unit/*.test.js test/unit/test-tunnel-options.js",
     "test:integration": "node --test test/integration/*.test.js",
     "test:api": "node scripts/test-api.js",
     "test:ws": "node scripts/test-websocket.js",
