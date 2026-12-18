@@ -1,4 +1,4 @@
-﻿# Team README
+# Team README
 
 This short team README contains repository-level conventions and commands
 that every contributor should follow to avoid unnecessary diffs and ensure a

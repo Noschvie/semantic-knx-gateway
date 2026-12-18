@@ -1,4 +1,4 @@
-﻿# Python Setup – KNX Bus Logger
+# Python Setup – KNX Bus Logger
 
 ## Virtual Environment and Connectivity Tests
 
