@@ -8,6 +8,9 @@ contributors and users to follow meaningful changes over time.
 Unreleased
 ----------
 
+2026-12-18.2
+------------
+
 ### Fixed
 
 - **Docker build fails when the release tags cannot be fetched** — Before, a failing
