@@ -11,8 +11,8 @@ const PACKAGE_JSON_CANDIDATES = [
     new URL('./package.json', import.meta.url),
 ];
 
-function readVersion() {
-    for (const candidate of PACKAGE_JSON_CANDIDATES) {
+function readPackageVersion(candidates = PACKAGE_JSON_CANDIDATES) {
+    for (const candidate of candidates) {
         try {
             const { version } = JSON.parse(readFileSync(candidate, 'utf8'));
             if (typeof version === 'string' && version) return version;
@@ -23,4 +23,21 @@ function readVersion() {
     return 'unknown';
 }
 
-export const VERSION = readVersion();
+/**
+ * The version the gateway reports in GET /info and GET /api/v2/health.
+ *
+ * A Docker image built by the workflow carries the release it was built from
+ * in APP_VERSION (e.g. "2026.12.18.1", or "development-3292af2" for a branch
+ * build; see the Dockerfile). Without it, as with `npm start`, the version of
+ * package.json is used.
+ *
+ * @param {Record<string, string|undefined>} [env] - Environment (default: process.env)
+ * @param {URL[]} [candidates] - package.json files to try
+ * @returns {string} The version
+ */
+export function resolveVersion(env = process.env, candidates = PACKAGE_JSON_CANDIDATES) {
+    const fromBuild = env.APP_VERSION?.trim();
+    return fromBuild || readPackageVersion(candidates);
+}
+
+export const VERSION = resolveVersion();

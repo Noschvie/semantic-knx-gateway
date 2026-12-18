@@ -32,6 +32,28 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      # Version the image reports in GET /info and GET /api/v2/health: the
+      # release tag of the built commit without the "v" (also for the main build
+      # the Create Release workflow starts for the tagged commit), otherwise the
+      # branch with the short commit, e.g. development-3292af2. Ref names come in
+      # through the environment, never into the script source.
+      - name: Determine version
+        id: version
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          git fetch --quiet --depth=1 origin '+refs/tags/v*:refs/tags/v*' || true
+          tag=$(git tag --points-at HEAD | grep -E '^v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$' | sort -V | tail -n 1 || true)
+          if [ -n "$tag" ]; then
+            version="${tag#v}"
+          else
+            ref=$(printf '%s' "${HEAD_REF:-$REF_NAME}" | tr -c 'A-Za-z0-9._-' '-')
+            version="${ref}-$(git rev-parse --short=7 HEAD)"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Image version: $version"
+
       # Enable QEMU for cross-platform emulation (required for ARM builds on x86 runners)
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
@@ -73,6 +95,8 @@ jobs:
           platforms: linux/amd64,linux/arm64
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
           provenance: true
