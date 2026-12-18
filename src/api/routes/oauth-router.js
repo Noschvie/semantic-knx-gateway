@@ -145,7 +145,7 @@ function authenticateClient(req) {
     const authHeader = req.headers.authorization ?? '';
     if (authHeader.startsWith('Basic ')) {
         const decoded = Buffer.from(authHeader.slice(6), 'base64').toString('utf8');
-        // RFC 7617: only the user-id must not contain ':', the password may
+        // RFC 7617: the user-id must not contain ':', but the password may contain ':'.
         const sep = decoded.indexOf(':');
         if (sep < 0) return null;
         const id = decoded.slice(0, sep);
