@@ -8,6 +8,9 @@ contributors and users to follow meaningful changes over time.
 Unreleased
 ----------
 
+2026-12-18
+----------
+
 ### Added
 
 - **`GET /api/v2/health`** — Vendor endpoint (scope `read`) for the web GUI with individual
