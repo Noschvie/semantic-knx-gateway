@@ -29,6 +29,12 @@ jobs:
 
             TAGS=$(echo "$version" | jq -r '.metadata.container.tags[]?')
 
+            # Untagged versions are the per-platform manifests and attestations
+            # of multi-arch images; deleting them breaks the tagged image.
+            if [ -z "$TAGS" ]; then
+              continue
+            fi
+
             DELETE=true
 
             for tag in $TAGS; do

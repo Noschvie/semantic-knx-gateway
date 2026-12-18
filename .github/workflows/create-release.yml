@@ -11,6 +11,10 @@ on:
 jobs:
   create-release:
     runs-on: ubuntu-latest
+    # The version is only ever used through this variable, never interpolated
+    # into shell source, so a crafted input cannot inject commands.
+    env:
+      VERSION: ${{ github.event.inputs.version }}
     permissions:
       contents: write
       # Pushes with GITHUB_TOKEN do not trigger other workflows, so the Docker
@@ -25,10 +29,9 @@ jobs:
           ref: development
 
       - name: Check version
-        env:
-          VERSION: ${{ github.event.inputs.version }}
         run: |
-          if ! echo "$VERSION" | grep -Eq '^v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$'; then
+          # [[ =~ ]] checks the whole value, so a multi-line input cannot pass
+          if [[ ! "$VERSION" =~ ^v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$ ]]; then
             echo "❌ Error: invalid version \"$VERSION\" (expected vYYYY.MM.DD or vYYYY.MM.DD.N)"
             exit 1
           fi
@@ -48,7 +51,7 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
       - name: Update CHANGELOG.md
-        run: node scripts/update-changelog-for-release.js ${{ github.event.inputs.version }}
+        run: node scripts/update-changelog-for-release.js "$VERSION"
 
       - name: Verify CHANGELOG changes
         run: |
@@ -62,7 +65,7 @@ jobs:
       - name: Commit CHANGELOG on development
         run: |
           git add CHANGELOG.md
-          git commit -m "chore: update CHANGELOG.md for ${{ github.event.inputs.version }}"
+          git commit -m "chore: update CHANGELOG.md for $VERSION"
           git push origin development
 
       - name: Merge development into main
@@ -75,23 +78,23 @@ jobs:
 
       - name: Create release tag
         run: |
-          git tag -a ${{ github.event.inputs.version }} -m "Release ${{ github.event.inputs.version }}"
-          git push origin ${{ github.event.inputs.version }}
+          git tag -a "$VERSION" -m "Release $VERSION"
+          git push origin "$VERSION"
 
       - name: Sync main back into development
         run: |
           git fetch origin
           git switch development
           git pull --ff-only origin development
-          git merge --no-ff main -m "Merge tag ${{ github.event.inputs.version }} back into development"
+          git merge --no-ff main -m "Merge tag $VERSION back into development"
           git push origin development
 
       - name: Create GitHub Release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create ${{ github.event.inputs.version }} \
-            --title "${{ github.event.inputs.version }}" \
+          gh release create "$VERSION" \
+            --title "$VERSION" \
             --notes "See CHANGELOG.md for details: https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md"
 
       # Tag, main and development were pushed with GITHUB_TOKEN, which does not
@@ -99,7 +102,6 @@ jobs:
       - name: Build Docker images
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ github.event.inputs.version }}
         run: |
           for ref in "$VERSION" main development; do
             echo "Starting Docker Build for $ref"
