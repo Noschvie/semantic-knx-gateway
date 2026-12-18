@@ -11,53 +11,80 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Delete SHA-tagged image versions
+      # Needed to read the image indexes from the registry
+      - name: Log in to GHCR
+        uses: docker/login-action@v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Deletes images that only carry sha-* tags and the untagged versions no
+      # kept image refers to. Untagged versions are the per-platform manifests and
+      # attestations of the multi-arch images: those of kept images are kept,
+      # those of deleted or overwritten images are deleted too.
+      - name: Delete SHA-tagged images and unreferenced untagged versions
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OWNER: ${{ github.repository_owner }}
           PACKAGE: semantic-knx-gateway
         run: |
-          echo "Fetching package versions..."
+          set -euo pipefail
+          IMAGE="ghcr.io/${OWNER,,}/$PACKAGE"
+          # Untagged versions younger than this may belong to a push in progress
+          CUTOFF=$(date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)
 
+          echo "Fetching package versions..."
           gh api \
             -H "Accept: application/vnd.github+json" \
-            /users/$OWNER/packages/container/$PACKAGE/versions \
-            --paginate > versions.json
+            "/users/$OWNER/packages/container/$PACKAGE/versions" \
+            --paginate --jq '.[]' > versions.jsonl
 
-          jq -c '.[]' versions.json | while read version; do
-            ID=$(echo "$version" | jq -r '.id')
-
-            TAGS=$(echo "$version" | jq -r '.metadata.container.tags[]?')
-
-            # Untagged versions are the per-platform manifests and attestations
-            # of multi-arch images; deleting them breaks the tagged image.
-            if [ -z "$TAGS" ]; then
-              continue
-            fi
+          # 1. Tagged versions: keep unless every tag is sha-*
+          : > keep.txt
+          : > delete.txt
+          while read -r version; do
+            ID=$(jq -r '.id' <<< "$version")
+            DIGEST=$(jq -r '.name' <<< "$version")
+            TAGS=$(jq -r '.metadata.container.tags[]?' <<< "$version")
+            [ -z "$TAGS" ] && continue
 
             DELETE=true
-
             for tag in $TAGS; do
               case "$tag" in
-                latest|main|development)
-                  DELETE=false
-                  ;;
-                v*)
-                  DELETE=false
-                  ;;
-                sha-*)
-                  ;;
-                *)
-                  DELETE=false
-                  ;;
+                sha-*) ;;
+                *) DELETE=false ;;
               esac
             done
 
             if [ "$DELETE" = true ]; then
-              echo "Deleting version $ID ($TAGS)"
-
-              gh api \
-                --method DELETE \
-                /users/$OWNER/packages/container/$PACKAGE/versions/$ID
+              echo "$ID $DIGEST $(echo $TAGS)" >> delete.txt
+            else
+              echo "$DIGEST" >> keep.txt
             fi
-          done
+          done < versions.jsonl
+
+          # 2. Children of the kept images. Any failure stops the job here,
+          #    before anything is deleted.
+          : > referenced.txt
+          while read -r digest; do
+            docker buildx imagetools inspect --raw "$IMAGE@$digest" \
+              | jq -r '.manifests[]?.digest' >> referenced.txt
+          done < keep.txt
+          sort -u -o referenced.txt referenced.txt
+
+          # 3. Untagged versions that no kept image refers to
+          jq -r --arg cutoff "$CUTOFF" \
+            'select((.metadata.container.tags | length) == 0 and .created_at < $cutoff)
+             | "\(.id) \(.name)"' versions.jsonl \
+            | while read -r id digest; do
+                if ! grep -qxF "$digest" referenced.txt; then
+                  echo "$id $digest (untagged)" >> delete.txt
+                fi
+              done
+
+          echo "Keeping $(wc -l < keep.txt) tagged images and $(wc -l < referenced.txt) referenced manifests"
+          while read -r id rest; do
+            echo "Deleting version $id: $rest"
+            gh api --method DELETE "/users/$OWNER/packages/container/$PACKAGE/versions/$id"
+          done < delete.txt
