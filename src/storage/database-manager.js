@@ -812,7 +812,7 @@ export class DatabaseManager {
      * Note: Compression stats are not available in all TimescaleDB versions
      * Returns 'N/A' if compression statistics are unavailable
      */
-    async #getCompressionRatio(schemaName, tableName) {
+    async #getCompressionRatio(_schemaName, _tableName) {
         // Compression statistics views may not be available in all TimescaleDB versions
         // Simply return 'N/A' to avoid errors
         return 'N/A';

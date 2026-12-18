@@ -310,7 +310,7 @@ export class MessagingWebSocketServer {
             let nativeValue;
             try {
                 nativeValue = decodeValueForKnx(this.normalizeIncomingValue(msg.value), state.dpt);
-            } catch (_) {
+            } catch (err) {
                 this.sendWsMessage(ws, {
                     type: 'error',
                     errors: [{ status: '422', detail: err.message }],
