@@ -84,7 +84,7 @@ test('decodeHistoryCursor rejects malformed cursors', () => {
         encode(null),
         encode({ ...valid, v: 2 }),
         encode({ ...valid, a: '2026-12-01T23:00:00Z' }),         // not microsecond text
-        encode({ ...valid, t: "2026-12-01T10:00:00.123456Z' OR 1=1" }),
+        encode({ ...valid, t: '2026-12-01T10:00:00.123456Z\' OR 1=1' }),
         encode({ ...valid, g: '' }),
     ]) {
         assert.throws(() => decodeHistoryCursor(cursor, request), HistoryRequestError, cursor);
