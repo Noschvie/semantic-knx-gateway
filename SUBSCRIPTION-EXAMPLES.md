@@ -1,4 +1,4 @@
-﻿# Subscription-Beispiele (aktueller Stand)
+# Subscription-Beispiele (aktueller Stand)
 
 Dieses Dokument beschreibt den **aktuell implementierten** Stand in der Runtime.
 
