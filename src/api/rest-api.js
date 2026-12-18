@@ -439,7 +439,6 @@ export class RestAPI {
         });
 
         // ── Global error handler ──────────────────────────────────────────────
-        // eslint-disable-next-line no-unused-vars
         this.app.use((err, req, res, _next) => {
             const status = err.status || err.statusCode || 500;
             const title = HTTP_TITLES[status] || 'Internal Server Error';

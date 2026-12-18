@@ -8,7 +8,7 @@ import { datapointsRouter } from '../../src/api/routes/datapoints.js';
 import { tokenStore } from '../../src/api/routes/oauth-router.js';
 import { StateStore } from '../../src/storage/state-store.js';
 
-test('GET /api/v2/datapoints/values returns stored values and timestamps', async (t) => {
+test('GET /api/v2/datapoints/values returns stored values and timestamps', async(t) => {
     const timestamp = '2025-01-01T00:00:00.000Z';
     const rows = [
         { datapoint_id: 'sample-zero', ga: '1/1/1', dpt: '5.001', value: 0 },

@@ -173,7 +173,7 @@ export class StatisticsStore {
                 attributesMap.set(row.ga, {
                     currentValue: row.value_decoded,
                     datapointId: row.datapoint_id,
-                    gaName: row.name || 'Unknown'
+                    gaName: row.name || 'Unknown',
                 });
             });
 
@@ -182,7 +182,7 @@ export class StatisticsStore {
                 const attrs = attributesMap.get(row.ga) || {
                     currentValue: null,
                     datapointId: null,
-                    gaName: 'Unknown'
+                    gaName: 'Unknown',
                 };
                 return {
                     ga: row.ga,
@@ -935,9 +935,9 @@ export class StatisticsStore {
             `;
 
             const [temporalResult, spatialResult, totalResult] = await Promise.all([
-                 this.db.query(temporalQuery, [since, ...dptList]),
-                 this.db.query(spatialQuery, [since, ...dptList]),
-                 this.db.query(totalQuery, [since, ...dptList]),
+                this.db.query(temporalQuery, [since, ...dptList]),
+                this.db.query(spatialQuery, [since, ...dptList]),
+                this.db.query(totalQuery, [since, ...dptList]),
             ]);
 
             const totalEvents = this.#parseInt(totalResult.rows[0]?.total || 1);

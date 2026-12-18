@@ -10,10 +10,13 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
+    "test": "npm run test:unit && npm run test:integration",
+    "test:unit": "node --import ./test/setup-env.js --test test/unit/*.test.js test/unit/test-tunnel-options.js",
+    "test:integration": "node --import ./test/setup-env.js --test test/integration/*.test.js",
     "test:api": "node scripts/test-api.js",
     "test:ws": "node scripts/test-websocket.js",
-    "lint": "eslint src/",
-    "lint:fix": "eslint src/ --fix",
+    "lint": "eslint src/ test/",
+    "lint:fix": "eslint src/ test/ --fix",
     "format": "prettier --write src/",
     "format:check": "prettier --check src/"
   },

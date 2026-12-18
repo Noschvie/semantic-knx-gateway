@@ -87,7 +87,7 @@ function readLogFileContent(filePath) {
 
     if (files.length !== 1) {
         throw new Error(
-            `Expected exactly one file in KNX Lens ZIP, found ${files.length}`
+            `Expected exactly one file in KNX Lens ZIP, found ${files.length}`,
         );
     }
 
