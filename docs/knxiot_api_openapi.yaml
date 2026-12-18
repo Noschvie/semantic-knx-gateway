@@ -3139,6 +3139,142 @@ paths:
       security:
         - OAuth2: [read]
 
+  /stats/events:
+    get:
+      summary: Event statistics of the last N hours (vendor extension).
+      description: |
+        **Vendor extension of semantic-knx-gateway, not part of the KNX IoT 3rd Party API specification.**
+
+        Returns counts of the stored bus events of the last `hours` hours. The parts of the
+        response can be selected with `fields`; only the queries for the requested parts are run.
+        The `COUNT(DISTINCT …)` of `summary` is the most expensive part on a large event table,
+        so a client that only needs the hourly counts should request `fields=hourly`.
+
+        # Response per field
+        | `fields` value | Response member | Content |
+        |---|---|---|
+        | `summary` | `summary` | `total_events`, `unique_gas`, `unique_sources`, `unique_datapoints` |
+        | `hourly` | `hourly` | Events per hour (`hour`, `hourISO`, `count`), newest hour first; hours without events are not listed |
+        | `byType` | `byType` | Events per `event_type` |
+
+        Without `fields` all parts are returned. If `hourly` is requested without `summary`,
+        `summary` is still present but contains only `total_events` (the sum of the hourly counts);
+        the `unique_*` members are left out. `period` is always present. An unknown `fields` value
+        is answered with `400`.
+      tags:
+        - vendor-extensions
+      operationId: getEventStatistics
+      parameters:
+        - name: hours
+          in: query
+          required: false
+          description: Length of the period ending now. Values outside the range are clamped.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 8760
+            default: 24
+        - name: fields
+          in: query
+          required: false
+          description: |
+            Comma-separated list of the parts to compute (also accepted as repeated parameter).
+            Default: all parts.
+          style: form
+          explode: false
+          schema:
+            type: array
+            items:
+              type: string
+              enum: [summary, hourly, byType]
+          example: hourly
+      responses:
+        "200":
+          description: Event statistics. Only the requested parts are present.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [period]
+                properties:
+                  period:
+                    type: object
+                    required: [hours, since, sinceISO]
+                    properties:
+                      hours:
+                        type: integer
+                      since:
+                        type: string
+                        description: Start of the period, formatted in the gateway time zone.
+                      sinceISO:
+                        type: string
+                        format: date-time
+                  summary:
+                    type: object
+                    required: [total_events]
+                    properties:
+                      total_events:
+                        type: integer
+                      unique_gas:
+                        type: integer
+                        description: Only with `summary` requested (or no `fields`).
+                      unique_sources:
+                        type: integer
+                        description: Only with `summary` requested (or no `fields`).
+                      unique_datapoints:
+                        type: integer
+                        description: Only with `summary` requested (or no `fields`).
+                  hourly:
+                    type: array
+                    items:
+                      type: object
+                      required: [hour, hourISO, count]
+                      properties:
+                        hour:
+                          type: string
+                          description: Start of the hour, formatted in the gateway time zone.
+                        hourISO:
+                          type: string
+                          format: date-time
+                        count:
+                          type: integer
+                  byType:
+                    type: array
+                    items:
+                      type: object
+                      required: [event_type, count]
+                      properties:
+                        event_type:
+                          type: string
+                          example: GroupValue_Write
+                        count:
+                          type: string
+                          description: Event count as returned by PostgreSQL (`bigint`, serialised as a string).
+              example:
+                period:
+                  hours: 24
+                  since: "2026-12-17T10:00:00.000+01:00"
+                  sinceISO: "2026-12-17T09:00:00.000Z"
+                summary:
+                  total_events: 10
+                hourly:
+                  - hour: "2026-12-18T09:00:00.000+01:00"
+                    hourISO: "2026-12-18T08:00:00.000Z"
+                    count: 6
+                  - hour: "2026-12-18T08:00:00.000+01:00"
+                    hourISO: "2026-12-18T07:00:00.000Z"
+                    count: 4
+        "400":
+          $ref: "#/components/responses/httpStatusBadRequest"
+        "401":
+          $ref: "#/components/responses/httpStatusUnauthorized"
+        "403":
+          $ref: "#/components/responses/httpStatusForbidden"
+        "500":
+          $ref: "#/components/responses/httpStatusDefaultError"
+      security:
+        - OAuth2: [read]
+
   /datapoints/{datapointId}:
     get:
       summary: List a single datapoint.
