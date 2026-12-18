@@ -3168,7 +3168,7 @@ paths:
         - name: hours
           in: query
           required: false
-          description: Length of the period ending now. Values outside the range are clamped.
+          description: Length of the period ending now. Values outside the range are clamped; a value that is not a number gives the default.
           schema:
             type: integer
             minimum: 1

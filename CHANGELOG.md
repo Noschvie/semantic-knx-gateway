@@ -8,6 +8,34 @@ contributors and users to follow meaningful changes over time.
 Unreleased
 ----------
 
+### Added
+
+- **`fields` for `GET /api/v2/stats/events`** — Optional comma-separated list of the
+  parts to compute: `summary`, `hourly`, `byType` (also as repeated parameter). Only the
+  queries for the requested parts run, in parallel. With `hourly` but without `summary`,
+  `summary` holds only `total_events` (the sum of the hourly counts); the `unique_*`
+  members are left out, so the expensive `COUNT(DISTINCT …)` is skipped. Without `fields`
+  the response is unchanged. An unknown value is answered with `400` and a JSON:API
+  `errors[]` body. The endpoint is now documented under the `vendor-extensions` tag of
+  `docs/knxiot_api_openapi.yaml`; it is not part of the KNX IoT 3rd Party API
+  specification. (#110)
+
+### Changed
+
+- **Create Release workflow** — The version input is used only through an environment
+  variable and validated as a whole value, so a crafted multi-line input cannot inject
+  shell commands. (#107)
+- **GHCR cleanup workflow** — Untagged versions are deleted only when no kept tagged image
+  refers to them and they are older than one hour. Before, deleting them could break the
+  per-platform manifests and attestations of multi-arch images. If an image index cannot
+  be read, the job stops before deleting anything. (#107)
+
+### Fixed
+
+- **OAuth client secrets containing `:`** — HTTP Basic credentials at `/oauth/access` are
+  split at the first colon only (RFC 7617), so a client secret with `:` no longer fails
+  with `401 invalid_client`. A header without `:` is rejected. (#108)
+
 2026-12-18
 ----------
 
