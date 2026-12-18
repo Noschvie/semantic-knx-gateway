@@ -145,6 +145,13 @@ curl -s -H "$AUTH_READ" "$KNX_IOT_API_URL/stats/events?hours=24" | jq '.summary'
 curl -s -H "$AUTH_READ" "$KNX_IOT_API_URL/stats/events?hours=24" | jq '.hourly[] | {hour, count}'
 ```
 
+**Nur bestimmte Teile berechnen:** `fields` (`summary`, `hourly`, `byType`, kommagetrennt) lässt die nicht benötigten Abfragen weg. Mit `fields=hourly` entfällt das teure `COUNT(DISTINCT …)`; `summary` enthält dann nur `total_events` (Summe der Stundenwerte). Ein unbekannter Wert ergibt `400`.
+
+```bash
+curl -s -H "$AUTH_READ" "$KNX_IOT_API_URL/stats/events?hours=745&fields=hourly" | jq
+curl -s -H "$AUTH_READ" "$KNX_IOT_API_URL/stats/events?hours=24&fields=summary,hourly" | jq
+```
+
 ### State Statistics
 
 Statistiken über aktuelle Zustände:

@@ -5,6 +5,9 @@
 import { createLogger } from '../utils/logger.js';
 import { formatTimestamp } from '../utils/timezone.js';
 
+// Parts of getEventStatistics() a caller can request
+export const EVENT_STATISTICS_FIELDS = ['summary', 'hourly', 'byType'];
+
 /**
  * StatisticsStore - Abstraction layer for statistics database operations
  *
@@ -367,13 +370,17 @@ export class StatisticsStore {
     /**
      * Get event statistics for the last `hours` hours
      * @param {number} hours - Period length in hours
-     * @returns {Promise<Object>} Event statistics
+     * @param {Iterable<'summary'|'hourly'|'byType'>} [fields] - Parts to compute (default: all).
+     *   Without `summary`, `summary.total_events` is the sum of the hourly counts and the
+     *   `unique_*` members are left out; without `hourly` and `summary` there is no summary.
+     * @returns {Promise<Object>} Event statistics with the requested parts only
      * @throws {Error} On database errors (the caller reports and logs them)
      */
-    async getEventStatistics(hours = 24) {
+    async getEventStatistics(hours = 24, fields = EVENT_STATISTICS_FIELDS) {
+        const wanted = new Set(fields);
         const since = new Date(Date.now() - hours * 60 * 60 * 1000);
 
-        const stats = await this.db.query(`
+        const summaryQuery = wanted.has('summary') && this.db.query(`
             SELECT COUNT(*)                     as total_events,
                    COUNT(DISTINCT ga)           as unique_gas,
                    COUNT(DISTINCT source)       as unique_sources,
@@ -383,7 +390,7 @@ export class StatisticsStore {
         `, [since]);
 
         // Events per hour
-        const hourly = await this.db.query(`
+        const hourlyQuery = wanted.has('hourly') && this.db.query(`
             SELECT time_bucket('1 hour', ts) AS hour, COUNT(*) as count
             FROM knx_events
             WHERE ts >= $1
@@ -392,26 +399,34 @@ export class StatisticsStore {
         `, [since]);
 
         // Events by type
-        const byType = await this.db.query(`
+        const byTypeQuery = wanted.has('byType') && this.db.query(`
             SELECT event_type, COUNT(*) as count
             FROM knx_events
             WHERE ts >= $1
             GROUP BY event_type
         `, [since]);
 
-        return {
-            summary: {
+        const [stats, hourly, byType] = await Promise.all([summaryQuery, hourlyQuery, byTypeQuery]);
+
+        const result = {};
+        const hourlyRows = hourly
+            ? hourly.rows.map(row => ({ hour: row.hour, count: this.#parseInt(row.count) }))
+            : null;
+
+        if (stats) {
+            result.summary = {
                 total_events: this.#parseInt(stats.rows[0]?.total_events),
                 unique_gas: this.#parseInt(stats.rows[0]?.unique_gas),
                 unique_sources: this.#parseInt(stats.rows[0]?.unique_sources),
                 unique_datapoints: this.#parseInt(stats.rows[0]?.unique_datapoints),
-            },
-            hourly: hourly.rows.map(row => ({
-                hour: row.hour,
-                count: this.#parseInt(row.count),
-            })),
-            byType: byType.rows,
-        };
+            };
+        } else if (hourlyRows) {
+            result.summary = { total_events: hourlyRows.reduce((sum, row) => sum + row.count, 0) };
+        }
+        if (hourlyRows) result.hourly = hourlyRows;
+        if (byType) result.byType = byType.rows;
+
+        return result;
     }
 
     /**
