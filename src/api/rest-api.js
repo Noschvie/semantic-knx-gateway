@@ -136,20 +136,21 @@ export class RestAPI {
         // unreachable gateway. Everything else answers 503. The guard runs before
         // the body parser and the Accept / Content-Type checks, so those cannot
         // answer 400, 406 or 415 instead of the 503.
-        const serviceUnavailable = (req, res) => {
-            res.status(503)
-                .set('Content-Type', 'application/vnd.api+json')
-                .json(knxError(503, 'Service Unavailable', 'No TTL file was provided at startup'));
-        };
         if (!this.semanticEngine) {
-            this.app.use((req, res, next) => (isOperationalPath(req.path) ? next() : serviceUnavailable(req, res)));
+            this.app.use((req, res, next) => {
+                if (isOperationalPath(req.path)) return next();
+                res.status(503)
+                    .set('Content-Type', 'application/vnd.api+json')
+                    .json(knxError(503, 'Service Unavailable', 'No TTL file was provided at startup'));
+            });
         }
 
         this.setupApiMiddleware();
         this.setupOperationalRoutes();
 
         if (!this.semanticEngine) {
-            this.app.use(serviceUnavailable);
+            // Only operational paths get here: no route matched, so it does not exist
+            this.setupNotFoundHandler();
             this.setupErrorHandler();
             return;
         }
@@ -456,6 +457,11 @@ export class RestAPI {
         this.app.use(`${API_BASE}/semantic`, semanticRouter(this.semanticEngine));
         this.app.use(`${API_BASE}/import`, createImportRouter(this.stateEngine));
 
+        this.setupNotFoundHandler();
+        this.setupErrorHandler();
+    }
+
+    setupNotFoundHandler() {
         // ── 404 handler ───────────────────────────────────────────────────────
         this.app.use((req, res) => {
             this.logger.warn({
@@ -467,8 +473,6 @@ export class RestAPI {
                 knxError(404, 'Not Found', `Endpoint ${req.path} does not exist.`),
             );
         });
-
-        this.setupErrorHandler();
     }
 
     setupErrorHandler() {

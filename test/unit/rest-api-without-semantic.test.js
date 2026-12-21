@@ -116,6 +116,15 @@ test('error responses of the operational routes carry CORS headers', async() => 
     });
 });
 
+test('without semantic engine unknown operational paths answer 404, not a TTL 503', async() => {
+    await withApi(null, async request => {
+        for (const path of ['/api/v2/health/unknown', '/api/v2/database/unknown', '/oauth/unknown']) {
+            const res = await request(path, { headers: JSON_API });
+            assert.equal(res.status, 404, path);
+        }
+    });
+});
+
 test('with semantic engine the routes behave as before', async() => {
     await withApi({}, async request => {
         const token = await getToken(request);
