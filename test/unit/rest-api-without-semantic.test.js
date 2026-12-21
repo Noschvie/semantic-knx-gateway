@@ -90,6 +90,32 @@ test('without semantic engine a malformed JSON body gets a JSON error', async() 
     });
 });
 
+test('without semantic engine blocked routes answer 503 before the Accept, Content-Type and body checks', async() => {
+    await withApi(null, async request => {
+        const accept = await request('/api/v2/datapoints', { headers: { Accept: 'application/json' } });
+        assert.equal(accept.status, 503);
+        assert.equal(accept.headers.get('access-control-allow-origin'), '*');
+
+        const contentType = await request('/api/v2/subscriptions', {
+            method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: 'x',
+        });
+        assert.equal(contentType.status, 503);
+
+        const badBody = await request('/api/v2/datapoints/values', {
+            method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: '{not json',
+        });
+        assert.equal(badBody.status, 503);
+    });
+});
+
+test('error responses of the operational routes carry CORS headers', async() => {
+    await withApi(null, async request => {
+        const res = await request('/api/v2/health', { headers: { Accept: 'application/json' } });
+        assert.equal(res.status, 406);
+        assert.equal(res.headers.get('access-control-allow-origin'), '*');
+    });
+});
+
 test('with semantic engine the routes behave as before', async() => {
     await withApi({}, async request => {
         const token = await getToken(request);

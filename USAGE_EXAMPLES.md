@@ -307,7 +307,8 @@ HTTP/1.1 503 Service Unavailable
 **Debug:**
 ```bash
 # The health report shows whether the semantic layer is loaded
-# (check "semantic": "warn" / "not loaded"); requires a token from POST /oauth/access
+# (checks entry with name "semantic", status "warn", detail "not loaded");
+# requires a token from POST /oauth/access
 curl -H "Authorization: Bearer $TOKEN" http://localhost:3000/api/v2/health
 
 # Check logs

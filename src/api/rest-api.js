@@ -105,6 +105,13 @@ function wellKnownKnxHandler() {
     };
 }
 
+// Paths that stay available without a semantic engine (see setupOperationalRoutes)
+function isOperationalPath(path) {
+    const under = prefix => path === prefix || path.startsWith(`${prefix}/`);
+    return path === '/health' || path === '/info'
+        || under('/oauth') || under(`${API_BASE}/health`) || under(`${API_BASE}/database`);
+}
+
 export class RestAPI {
     constructor(stateEngine, db, semanticEngine = null, tunnelManager) {
         this.logger = createLogger('RestAPI');
@@ -122,18 +129,27 @@ export class RestAPI {
         this.subscriptionStore = new SubscriptionStore(this.db);
         this.dispatcher = new CallbackDispatcher(this.stateEngine, this.subscriptionStore);
 
-        this.setupMiddleware();
-        this.setupOperationalRoutes();
+        this.setupCommonMiddleware();
 
         // Without a semantic engine only the operational routes stay available
         // (token, health, info), so clients can tell a missing TTL file from an
-        // unreachable gateway. Everything else answers 503.
+        // unreachable gateway. Everything else answers 503. The guard runs before
+        // the body parser and the Accept / Content-Type checks, so those cannot
+        // answer 400, 406 or 415 instead of the 503.
+        const serviceUnavailable = (req, res) => {
+            res.status(503)
+                .set('Content-Type', 'application/vnd.api+json')
+                .json(knxError(503, 'Service Unavailable', 'No TTL file was provided at startup'));
+        };
         if (!this.semanticEngine) {
-            this.app.use((req, res) => {
-                res.status(503)
-                    .set('Content-Type', 'application/vnd.api+json')
-                    .json(knxError(503, 'Service Unavailable', 'No TTL file was provided at startup'));
-            });
+            this.app.use((req, res, next) => (isOperationalPath(req.path) ? next() : serviceUnavailable(req, res)));
+        }
+
+        this.setupApiMiddleware();
+        this.setupOperationalRoutes();
+
+        if (!this.semanticEngine) {
+            this.app.use(serviceUnavailable);
             this.setupErrorHandler();
             return;
         }
@@ -159,8 +175,8 @@ export class RestAPI {
         }
     }
 
-    // ── GLOBAL JSON:API MIDDLEWARE ────────────────────────────────────────────
-    setupMiddleware() {
+    // ── JSON PARSER AND JSON:API ACCEPT / CONTENT-TYPE VALIDATION ─────────────
+    setupApiMiddleware() {
         // ── JSON Parser ───────────────────────────────────────────────────────
         this.app.use(express.json({
             type: [
@@ -261,7 +277,11 @@ export class RestAPI {
 
             next();
         });
+    }
 
+    // CORS and logging come first, so that error and 503 responses of the
+    // middleware below also carry CORS headers and are logged.
+    setupCommonMiddleware() {
         // ── CORS ──────────────────────────────────────────────────────────────
         this.app.use((req, res, next) => {
             res.header('Access-Control-Allow-Origin', '*');
