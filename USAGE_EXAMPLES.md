@@ -213,7 +213,7 @@ To enable the semantic layer, set KNX_TTL_FILE=YourProject.ttl in .env
 Phase 3: Skipping Semantic Engine
 ```
 
-The API will still work for raw KNX telegram processing, but semantic endpoints return HTTP 503.
+The API will still work for raw KNX telegram processing, but semantic endpoints return HTTP 503. The operational endpoints (`/oauth/access`, `/health`, `/info`, `/api/v2/health`, `/api/v2/database/health`) keep answering.
 
 ---
 
@@ -306,6 +306,10 @@ HTTP/1.1 503 Service Unavailable
 
 **Debug:**
 ```bash
+# The health report shows whether the semantic layer is loaded
+# (check "semantic": "warn" / "not loaded"); requires a token from POST /oauth/access
+curl -H "Authorization: Bearer $TOKEN" http://localhost:3000/api/v2/health
+
 # Check logs
 docker logs semantic-knx-runtime | grep -E "Phase 3|TTL"
 

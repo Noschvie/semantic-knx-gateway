@@ -44,6 +44,8 @@ KNX_TTL_FILE=
 
 If `KNX_TTL_FILE` is not set, the API will start without semantic enrichment and respond with HTTP 503 to semantic endpoints. This is useful for deployments where you only need raw KNX telegram processing.
 
+The operational endpoints stay available in this mode: `POST /oauth/access`, `GET /health`, `GET /info`, `GET /api/v2/health` (reports `semantic: warn`, `not loaded`, overall status `degraded`) and `GET /api/v2/database/health`. All other endpoints answer 503.
+
 ---
 
 ## KNX/IP Interface
