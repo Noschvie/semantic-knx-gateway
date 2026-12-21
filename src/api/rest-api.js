@@ -105,6 +105,13 @@ function wellKnownKnxHandler() {
     };
 }
 
+// Paths that stay available without a semantic engine (see setupOperationalRoutes)
+function isOperationalPath(path) {
+    const under = prefix => path === prefix || path.startsWith(`${prefix}/`);
+    return path === '/health' || path === '/info'
+        || under('/oauth') || under(`${API_BASE}/health`) || under(`${API_BASE}/database`);
+}
+
 export class RestAPI {
     constructor(stateEngine, db, semanticEngine = null, tunnelManager) {
         this.logger = createLogger('RestAPI');
@@ -122,17 +129,32 @@ export class RestAPI {
         this.subscriptionStore = new SubscriptionStore(this.db);
         this.dispatcher = new CallbackDispatcher(this.stateEngine, this.subscriptionStore);
 
-        // 503 Guard when semantic engine is missing
+        this.setupCommonMiddleware();
+
+        // Without a semantic engine only the operational routes stay available
+        // (token, health, info), so clients can tell a missing TTL file from an
+        // unreachable gateway. Everything else answers 503. The guard runs before
+        // the body parser and the Accept / Content-Type checks, so those cannot
+        // answer 400, 406 or 415 instead of the 503.
         if (!this.semanticEngine) {
-            this.app.use((req, res) => {
+            this.app.use((req, res, next) => {
+                if (isOperationalPath(req.path)) return next();
                 res.status(503)
                     .set('Content-Type', 'application/vnd.api+json')
                     .json(knxError(503, 'Service Unavailable', 'No TTL file was provided at startup'));
             });
+        }
+
+        this.setupApiMiddleware();
+        this.setupOperationalRoutes();
+
+        if (!this.semanticEngine) {
+            // Only operational paths get here: no route matched, so it does not exist
+            this.setupNotFoundHandler();
+            this.setupErrorHandler();
             return;
         }
 
-        this.setupMiddleware();
         this.setupRoutes();
     }
 
@@ -154,8 +176,8 @@ export class RestAPI {
         }
     }
 
-    // ── GLOBAL JSON:API MIDDLEWARE ────────────────────────────────────────────
-    setupMiddleware() {
+    // ── JSON PARSER AND JSON:API ACCEPT / CONTENT-TYPE VALIDATION ─────────────
+    setupApiMiddleware() {
         // ── JSON Parser ───────────────────────────────────────────────────────
         this.app.use(express.json({
             type: [
@@ -256,7 +278,11 @@ export class RestAPI {
 
             next();
         });
+    }
 
+    // CORS and logging come first, so that error and 503 responses of the
+    // middleware below also carry CORS headers and are logged.
+    setupCommonMiddleware() {
         // ── CORS ──────────────────────────────────────────────────────────────
         this.app.use((req, res, next) => {
             res.header('Access-Control-Allow-Origin', '*');
@@ -291,52 +317,11 @@ export class RestAPI {
         });
     }
 
-    setupRoutes() {
-        const certificateNotConfigured = (kind) => (req, res) => {
-            res.status(501)
-                .set('Content-Type', 'application/vnd.api+json')
-                .json(
-                    knxError(
-                        501,
-                        'Not Implemented',
-                        `${kind} certificate endpoint is currently disabled (runtime operates without certificates).`,
-                    ),
-                );
-        };
-
+    // Routes that report the gateway's own state. They do not depend on the
+    // semantic layer and are registered before the 503 guard.
+    setupOperationalRoutes() {
         // OAuth2 token endpoint (KNX IoT spec §/oauth/access)
         this.app.use('/oauth', oauthRouter());
-
-        // Swagger UI
-        this.app.use(
-            '/docs',
-            swaggerUi.serve,
-            swaggerUi.setup(null, {
-                swaggerOptions: {
-                    url: `${API_BASE}/openapi.json`,
-                },
-            }),
-        );
-
-        // /.well-known/knx - KNX IoT discovery endpoint (required by spec)
-        this.app.get(`${API_BASE}/.well-known/knx/idevid`, async(req, res) => {
-            const certPath = process.env.IDEVID_CERT_PATH;
-            if (!certPath) {
-                return res.status(501)
-                    .set('Content-Type', 'application/vnd.api+json')
-                    .json(knxError(501, 'Not Implemented',
-                        'iDevID certificate endpoint is currently disabled.'));
-            }
-            const cert = await fsReadFile(certPath);
-            res.status(200)
-                .set('Content-Type', 'application/pkcs7-mime')
-                .send(cert);
-        });
-
-        // /.well-known/knx - KNX IoT discovery endpoint (required by spec)
-        this.app.get('/.well-known/knx', wellKnownKnxHandler());
-
-        this.app.get(`${API_BASE}/.well-known/knx/ldevid`, certificateNotConfigured('lDevID'));
 
         // ── Health check ──────────────────────────────────────────────────────
         this.app.get('/health', (req, res) => {
@@ -373,6 +358,58 @@ export class RestAPI {
                 },
             });
         });
+
+        this.app.use(`${API_BASE}/health`, healthRouter({
+            db: this.db,
+            tunnelManager: this.tunnelManager,
+            semanticEngine: this.semanticEngine,
+        }));
+        this.app.use(`${API_BASE}/database`, createDatabaseRouter(this.db));
+    }
+
+    setupRoutes() {
+        const certificateNotConfigured = (kind) => (req, res) => {
+            res.status(501)
+                .set('Content-Type', 'application/vnd.api+json')
+                .json(
+                    knxError(
+                        501,
+                        'Not Implemented',
+                        `${kind} certificate endpoint is currently disabled (runtime operates without certificates).`,
+                    ),
+                );
+        };
+
+        // Swagger UI
+        this.app.use(
+            '/docs',
+            swaggerUi.serve,
+            swaggerUi.setup(null, {
+                swaggerOptions: {
+                    url: `${API_BASE}/openapi.json`,
+                },
+            }),
+        );
+
+        // /.well-known/knx - KNX IoT discovery endpoint (required by spec)
+        this.app.get(`${API_BASE}/.well-known/knx/idevid`, async(req, res) => {
+            const certPath = process.env.IDEVID_CERT_PATH;
+            if (!certPath) {
+                return res.status(501)
+                    .set('Content-Type', 'application/vnd.api+json')
+                    .json(knxError(501, 'Not Implemented',
+                        'iDevID certificate endpoint is currently disabled.'));
+            }
+            const cert = await fsReadFile(certPath);
+            res.status(200)
+                .set('Content-Type', 'application/pkcs7-mime')
+                .send(cert);
+        });
+
+        // /.well-known/knx - KNX IoT discovery endpoint (required by spec)
+        this.app.get('/.well-known/knx', wellKnownKnxHandler());
+
+        this.app.get(`${API_BASE}/.well-known/knx/ldevid`, certificateNotConfigured('lDevID'));
 
         // ── OpenAPI spec endpoint ────────────────────────────────────────────
         this.app.get(`${API_BASE}/openapi.json`, (req, res) => {
@@ -416,16 +453,15 @@ export class RestAPI {
         this.app.use(`${API_BASE}/subscriptions`, subscriptionsRouter(this.subscriptionStore, this.stateEngine));
 
         this.app.use(`${API_BASE}/stats`, statisticsRouter(this.stateEngine, this.db));
-        this.app.use(`${API_BASE}/health`, healthRouter({
-            db: this.db,
-            tunnelManager: this.tunnelManager,
-            semanticEngine: this.semanticEngine,
-        }));
         this.app.use(`${API_BASE}/events`, eventsRouter(this.stateEngine, this.db));
         this.app.use(`${API_BASE}/semantic`, semanticRouter(this.semanticEngine));
-        this.app.use(`${API_BASE}/database`, createDatabaseRouter(this.db));
         this.app.use(`${API_BASE}/import`, createImportRouter(this.stateEngine));
 
+        this.setupNotFoundHandler();
+        this.setupErrorHandler();
+    }
+
+    setupNotFoundHandler() {
         // ── 404 handler ───────────────────────────────────────────────────────
         this.app.use((req, res) => {
             this.logger.warn({
@@ -437,7 +473,9 @@ export class RestAPI {
                 knxError(404, 'Not Found', `Endpoint ${req.path} does not exist.`),
             );
         });
+    }
 
+    setupErrorHandler() {
         // ── Global error handler ──────────────────────────────────────────────
         this.app.use((err, req, res, _next) => {
             const status = err.status || err.statusCode || 500;
