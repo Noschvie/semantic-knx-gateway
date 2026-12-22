@@ -185,7 +185,7 @@ export class TTLLoader {
      * @param {Object} dataset - RDF Dataset
      * @param {Object} space - Space node
      * @param {Map} deviceMap - Device map, updated with the context
-     * @param {Object} context - Location context (room, roomId, floor, building)
+     * @param {Object} context - Location context (room, roomKey, floor, building)
      * @returns {Array} Devices sorted by physical address
      */
     #collectDevices(dataset, space, deviceMap, context) {
@@ -204,10 +204,28 @@ export class TTLLoader {
         return devices.sort((a, b) => this.#sortPhys(a.physAddr, b.physAddr));
     }
 
-    #buildRoomEntry(dataset, roomUri, deviceMap, floorName, buildingName) {
-        const room = rdf.namedNode(roomUri);
+    /**
+     * Rooms/spaces directly below a floor or building (hasRoom, hasSpace), deduplicated.
+     * The RDF terms are kept as they are: blank nodes must not be turned into named nodes.
+     * @param {Object} dataset - RDF Dataset
+     * @param {Object} parent - Floor or building node
+     * @returns {Object[]} Room nodes
+     */
+    #childSpaces(dataset, parent) {
+        const rooms = new Map();
+        for (const predicate of [LOC.hasRoom, LOC.hasSpace]) {
+            for (const q of dataset.match(parent, predicate)) {
+                rooms.set(q.object.value, q.object);
+            }
+        }
+        return [...rooms.values()];
+    }
+
+    #buildRoomEntry(dataset, room, deviceMap, floorName, buildingName) {
         const roomEntry = {
             ...this.#spaceIdentity(dataset, room),
+            // Distinguishes rooms without an ETS identifier (blank nodes) when counting group addresses
+            key: room.value,
             devices: [],
             functions: this.#spaceFunctions(dataset, room),
             groupAddresses: [],
@@ -215,7 +233,7 @@ export class TTLLoader {
 
         roomEntry.devices = this.#collectDevices(dataset, room, deviceMap, {
             room: roomEntry.name,
-            roomId: roomEntry.id,
+            roomKey: roomEntry.key,
             floor: floorName,
             building: buildingName,
         });
@@ -346,17 +364,14 @@ export class TTLLoader {
                         building: buildingEntry.name,
                     });
 
-                    const roomUris = new Set([
-                        ...[...dataset.match(floor, LOC.hasRoom)].map((q) => q.object.value),
-                        ...[...dataset.match(floor, LOC.hasSpace)].map((q) => q.object.value),
-                    ]);
+                    const rooms = this.#childSpaces(dataset, floor);
 
-                    this.logger.debug(`Floor "${floorEntry.name}": found ${roomUris.size} rooms`);
+                    this.logger.debug(`Floor "${floorEntry.name}": found ${rooms.length} rooms`);
 
-                    for (const roomUri of roomUris) {
+                    for (const room of rooms) {
                         roomCount++;
                         floorEntry.rooms.push(
-                            this.#buildRoomEntry(dataset, roomUri, deviceMap, floorEntry.name, buildingEntry.name),
+                            this.#buildRoomEntry(dataset, room, deviceMap, floorEntry.name, buildingEntry.name),
                         );
                     }
 
@@ -365,22 +380,19 @@ export class TTLLoader {
                 }
             } else {
                 // Fallback: Structure without floors (Building → hasRoom/hasSpace directly)
-                const roomUris = new Set([
-                    ...[...dataset.match(building, LOC.hasRoom)].map((q) => q.object.value),
-                    ...[...dataset.match(building, LOC.hasSpace)].map((q) => q.object.value),
-                ]);
+                const rooms = this.#childSpaces(dataset, building);
 
-                this.logger.debug(`Building "${buildingEntry.name}": found ${roomUris.size} rooms (no floor hierarchy)`);
+                this.logger.debug(`Building "${buildingEntry.name}": found ${rooms.length} rooms (no floor hierarchy)`);
 
-                if (roomUris.size > 0) {
+                if (rooms.length > 0) {
                     // Create a default floor for rooms without floor hierarchy
                     const defaultFloor = { name: 'Ground', devices: [], functions: [], rooms: [] };
                     floorCount++;
 
-                    for (const roomUri of roomUris) {
+                    for (const room of rooms) {
                         roomCount++;
                         defaultFloor.rooms.push(
-                            this.#buildRoomEntry(dataset, roomUri, deviceMap, defaultFloor.name, buildingEntry.name),
+                            this.#buildRoomEntry(dataset, room, deviceMap, defaultFloor.name, buildingEntry.name),
                         );
                     }
 
@@ -414,7 +426,7 @@ export class TTLLoader {
                         label: d.label,
                         physAddr: d.physAddr,
                         room: d.room,
-                        roomId: d.roomId,
+                        roomKey: d.roomKey,
                         floor: d.floor,
                     });
                 }
@@ -478,16 +490,16 @@ export class TTLLoader {
             });
         }
 
-        // Assign GAs to rooms (keyed by room id - room names are not unique)
+        // Assign GAs to rooms (keyed per room - room names are not unique)
         const roomGAMap = new Map();
         for (const ga of groupAddresses) {
             for (const d of ga.connectedDevices) {
-                if (!d.roomId) continue;
-                if (!roomGAMap.has(d.roomId)) {
-                    roomGAMap.set(d.roomId, []);
+                if (!d.roomKey) continue;
+                if (!roomGAMap.has(d.roomKey)) {
+                    roomGAMap.set(d.roomKey, []);
                 }
-                if (!roomGAMap.get(d.roomId).find((x) => x.address === ga.address)) {
-                    roomGAMap.get(d.roomId).push(ga);
+                if (!roomGAMap.get(d.roomKey).find((x) => x.address === ga.address)) {
+                    roomGAMap.get(d.roomKey).push(ga);
                 }
             }
         }
@@ -495,7 +507,7 @@ export class TTLLoader {
         for (const b of topology.buildings) {
             for (const f of b.floors) {
                 for (const r of f.rooms) {
-                    r.groupAddresses = roomGAMap.get(r.id) ?? [];
+                    r.groupAddresses = roomGAMap.get(r.key) ?? [];
                 }
             }
         }

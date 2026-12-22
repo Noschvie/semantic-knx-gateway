@@ -191,25 +191,76 @@ test('GET /functions/{id}/location returns the assigned location or null', async
 
 // ── Re-import ─────────────────────────────────────────────────────────────────
 
-test('storing a graph replaces the relationships and drops locations that are gone', async() => {
-    const statements = [];
+// In-memory stand-in for the three statements storeGraph issues
+function fakeDb() {
+    const resources = new Map();
+    const relationships = new Map();
     const txn = {
-        query: async(sql, params) => { statements.push({ sql: sql.replace(/\s+/g, ' ').trim(), params }); },
-        commit: async() => statements.push({ sql: 'COMMIT' }),
-        rollback: async() => statements.push({ sql: 'ROLLBACK' }),
+        query: async(sql, params = []) => {
+            const text = sql.replace(/\s+/g, ' ').trim();
+            if (text.startsWith('DELETE FROM semantic_relationships')) {
+                relationships.clear();
+            } else if (text.startsWith('DELETE FROM semantic_resources')) {
+                for (const [id, row] of resources) {
+                    if (row.type === 'location' && !params[0].includes(id)) resources.delete(id);
+                }
+            } else if (text.startsWith('INSERT INTO semantic_resources')) {
+                resources.set(params[0], { type: params[1], resource: JSON.parse(params[2]) });
+            } else if (text.startsWith('INSERT INTO semantic_relationships')) {
+                relationships.set(params.join('|'), params);
+            } else {
+                throw new Error(`unexpected statement: ${text}`);
+            }
+        },
+        commit: async() => {},
+        rollback: async() => {},
     };
-    const store = new ResourceStore({ beginTransaction: async() => txn });
+    return {
+        db: { beginTransaction: async() => txn },
+        locationIds: () => [...resources].filter(([, r]) => r.type === 'location').map(([id]) => id).sort(),
+        targets: (subject, predicate) => [...relationships.values()]
+            .filter(([s, p]) => s === subject && p === predicate).map(([, , o]) => o).sort(),
+    };
+}
+
+test('re-import replaces the relationships and drops locations that are gone', async() => {
+    const fake = fakeDb();
+    const store = new ResourceStore(fake.db);
 
     await store.storeGraph(await buildGraph(TTL));
+    assert.deepEqual(fake.targets('BP-4', 'containsDevice'), ['DI-1']);
+    assert.deepEqual(fake.locationIds(), ['BP-1', 'BP-2', 'BP-3', 'BP-4', 'BP-5', 'BP-6', 'BP-7']);
 
-    const sql = statements.map(s => s.sql);
-    const deleteRelationships = sql.findIndex(s => s.startsWith('DELETE FROM semantic_relationships'));
-    const deleteLocations = sql.findIndex(s => s.startsWith('DELETE FROM semantic_resources'));
-    const firstInsert = sql.findIndex(s => s.startsWith('INSERT'));
+    // ETS export after the change: DI-1 moved from BP-4 to BP-5, room BP-7 is deleted
+    const changed = TTL
+        .replace('prj:BP-4 dct:title "Bad"; loc:containsEquipment prj:DI-1 .', 'prj:BP-4 dct:title "Bad" .')
+        .replace('loc:containsEquipment prj:DI-2 .', 'loc:containsEquipment prj:DI-1, prj:DI-2 .')
+        .replace('loc:hasFloor prj:BP-2, prj:BP-3;', 'loc:hasFloor prj:BP-2;')
+        .replace('prj:BP-3 dct:title "OG"; loc:hasRoom prj:BP-7 .', '')
+        .replace('prj:BP-7 dct:title "Treppe"; loc:hasApplicationFunction prj:F-2 .', '');
+    await store.storeGraph(await buildGraph(changed));
 
-    assert.ok(deleteRelationships >= 0 && deleteRelationships < firstInsert);
-    assert.ok(deleteLocations >= 0 && deleteLocations < firstInsert);
-    assert.deepEqual(statements[deleteLocations].params[0].sort(),
-        ['BP-1', 'BP-2', 'BP-3', 'BP-4', 'BP-5', 'BP-6', 'BP-7']);
-    assert.equal(sql.at(-1), 'COMMIT');
+    assert.deepEqual(fake.targets('BP-4', 'containsDevice'), []);
+    assert.deepEqual(fake.targets('BP-5', 'containsDevice'), ['DI-1', 'DI-2']);
+    assert.deepEqual(fake.targets('BP-7', 'containsFunction'), []);
+    assert.deepEqual(fake.locationIds(), ['BP-1', 'BP-2', 'BP-4', 'BP-5', 'BP-6']);
 });
+
+test('rooms without an ETS identifier (blank nodes) keep their devices and fall back to name ids', async() => {
+    const graph = await buildGraph(`${PREFIXES}
+prj:P-1  loc:hasBuilding prj:BP-1 .
+prj:BP-1 dct:title "Haus"; loc:hasFloor prj:BP-2 .
+prj:BP-2 dct:title "EG"; loc:hasRoom [ dct:title "Flur"; loc:containsEquipment prj:DI-1; loc:hasApplicationFunction prj:F-1 ] .
+prj:DI-1 a core:Device; dct:title "Aktor" .
+prj:GA-1 knx:groupAddress 2561; core:groups prj:DI-1 .
+prj:F-1 a core:ApplicationFunction; dct:title "Licht"; knx:hasFunctionPoint prj:GA-1 .
+`);
+
+    const room = graph.locations.find(l => l.subtype === 'room');
+    assert.equal(room.id, 'BP-2_flur');
+    assert.equal(room.deviceCount, 1);
+    assert.equal(room.gaCount, 1);
+    assert.deepEqual(related(graph, 'BP-2_flur', 'containsDevice'), ['DI-1']);
+    assert.deepEqual(related(graph, 'BP-2_flur', 'containsFunction'), ['F-1']);
+});
+
