@@ -38,10 +38,12 @@ Unreleased
 ### Changed
 
 - **Location ids are the ETS identifiers** — Buildings, floors and rooms use their
-  identifier from the export (e.g. `BP-6`) as id instead of a slug of the names. Only
-  spaces without an identifier keep the name-based id. **The ids and therefore the public
-  UUIDs of all locations change once** with the first import after the update; clients
-  that stored a location UUID must read it again. (#119)
+  identifier from the export (e.g. `BP-6`) as id instead of a slug of the names.
+  Spaces without an identifier keep a name-based id, prefixed with the id of their
+  parent. **The ids and therefore the public UUIDs of practically all locations change
+  once** with the first import after the update; only buildings without an identifier,
+  and name-based spaces below them, keep their id. Clients that stored a location UUID
+  must read it again. (#119)
 
 2026-12-18.2
 ------------
