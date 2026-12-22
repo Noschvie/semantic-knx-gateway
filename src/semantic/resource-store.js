@@ -4,7 +4,6 @@
 
 import { createLogger } from '../utils/logger.js';
 import { stableUuid } from '../api/routes/helpers/knx-iot-uuid.js';
-import { isImportPruneEnabled } from './import-prune.js';
 
 export class ResourceStore {
     constructor(db) {
@@ -41,15 +40,11 @@ export class ResourceStore {
             // and relationships: replace the stored ones, otherwise a device moved in
             // ETS stays in its old room and deleted or re-identified resources remain.
             await txn.query('DELETE FROM semantic_relationships');
-            await this.#removeMissing(txn, 'location', graph.locations);
-            await this.#removeMissing(txn, 'device', graph.devices);
-            await this.#removeMissing(txn, 'applicationFunction', graph.functions);
-
-            // Group addresses share the lifetime of their datapoint mappings, which are
-            // only pruned on request (see SemanticMapper.pruneOrphanedMappings)
-            if (isImportPruneEnabled() && graph.groupAddresses.length > 0) {
-                await this.#removeMissing(txn, 'groupAddress', graph.groupAddresses);
-            }
+            await this.#removeMissing(txn, 'location', graph.locations.map(l => l.id));
+            await this.#removeMissing(txn, 'device', graph.devices.map(d => d.id));
+            await this.#removeMissing(txn, 'applicationFunction', graph.functions.map(f => f.id));
+            // Group addresses are removed together with their datapoint mappings, see
+            // SemanticMapper.pruneOrphanedMappings
 
             // Store locations
             for (const location of graph.locations) {
@@ -99,13 +94,21 @@ export class ResourceStore {
     }
 
     /**
-     * Remove the stored resources of a type that are not part of the new graph
+     * Remove the group address resources whose id is not listed
+     * @param {string[]} activeIds - Ids of the exported group addresses
      */
-    async #removeMissing(txn, type, resources) {
-        await txn.query(
+    async removeMissingGroupAddresses(activeIds) {
+        await this.#removeMissing(this.db, 'groupAddress', activeIds);
+    }
+
+    /**
+     * Remove the stored resources of a type whose id is not listed
+     */
+    async #removeMissing(client, type, activeIds) {
+        await client.query(
             `DELETE FROM semantic_resources
              WHERE type = $1 AND NOT (id = ANY($2::text[]))`,
-            [type, resources.map((resource) => resource.id)],
+            [type, activeIds],
         );
     }
 

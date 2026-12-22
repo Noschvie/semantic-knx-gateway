@@ -81,13 +81,22 @@ export class GraphBuilder {
         const nodes = [];
         const usedIds = new Set();
 
-        const locationId = (entry, parentId) => {
-            let id = entry.id;
-            if (!id) {
-                const base = (parentId ? `${parentId}_` : '') + this.extractId(entry.name);
-                id = base;
-                for (let n = 2; usedIds.has(id); n++) id = `${base}_${n}`;
+        // Reserve all ETS identifiers first, so a name-based id cannot take one of them
+        const reserveIds = (entries) => {
+            for (const entry of entries ?? []) {
+                if (entry.id) usedIds.add(entry.id);
+                reserveIds(entry.floors);
+                reserveIds(entry.rooms);
             }
+        };
+        reserveIds(topology.buildings);
+
+        const locationId = (entry, parentId) => {
+            if (entry.id) return entry.id;
+
+            const base = (parentId ? `${parentId}_` : '') + this.extractId(entry.name);
+            let id = base;
+            for (let n = 2; usedIds.has(id); n++) id = `${base}_${n}`;
             usedIds.add(id);
             return id;
         };

@@ -13,6 +13,7 @@ process.env.OAUTH_CLIENTS = JSON.stringify({
 });
 const { GraphBuilder } = await import('../../src/semantic/graph-builder.js');
 const { ResourceStore } = await import('../../src/semantic/resource-store.js');
+const { SemanticMapper } = await import('../../src/semantic/semantic-mapper.js');
 const { SemanticEngine } = await import('../../src/semantic/semantic-engine.js');
 const { RestAPI } = await import('../../src/api/rest-api.js');
 
@@ -374,24 +375,36 @@ prj:DI-2 a core:Device; dct:title "Aktor 2" .
     assert.deepEqual(related(graph, 'BP-2_flur_2', 'containsDevice'), ['DI-2']);
 });
 
-test('group addresses that are no longer exported are only removed with IMPORT_PRUNE_ENABLED', async t => {
-    const previous = process.env.IMPORT_PRUNE_ENABLED;
-    t.after(() => {
-        if (previous === undefined) delete process.env.IMPORT_PRUNE_ENABLED;
-        else process.env.IMPORT_PRUNE_ENABLED = previous;
-    });
-    const fake = fakeDb();
-    const store = new ResourceStore(fake.db);
-    const changed = await buildGraph(TTL.replace(/^prj:GA-2 .*$/m, ''));
+test('a name-based id does not take the ETS identifier of a later space', () => {
+    const topology = {
+        buildings: [
+            { name: 'Haus', floors: [] },
+            { id: 'haus', name: 'Nebengebäude', floors: [] },
+        ],
+    };
 
-    process.env.IMPORT_PRUNE_ENABLED = 'false';
-    await store.storeGraph(await buildGraph(TTL));
-    await store.storeGraph(changed);
-    assert.deepEqual(fake.ids('groupAddress'), ['GA-1', 'GA-2']);
+    assert.deepEqual(new GraphBuilder().buildLocations(topology).map(l => l.id), ['haus_2', 'haus']);
+});
 
-    process.env.IMPORT_PRUNE_ENABLED = 'true';
-    await store.storeGraph(changed);
-    assert.deepEqual(fake.ids('groupAddress'), ['GA-1']);
+test('pruning removes group addresses only after their mappings', async() => {
+    const run = async({ rows, failing }) => {
+        const calls = [];
+        const query = async(sql, params) => {
+            const text = sql.replace(/\s+/g, ' ').trim();
+            if (text.startsWith('SELECT')) return { rows };
+            if (failing && text.startsWith('DELETE FROM datapoint_mappings')) throw new Error('failed');
+            calls.push(text.startsWith('DELETE FROM semantic_resources') ? params : text.split(' ')[2]);
+            return { rowCount: rows.length };
+        };
+        const mapper = new SemanticMapper(new ResourceStore({ query }), { db: { query } });
+        await mapper.pruneOrphanedMappings(new Set(['GA-1']));
+        return calls;
+    };
+    const orphan = [{ datapoint_id: 'GA-2', ga: '1/2/2', name: 'Bad 2' }];
+
+    assert.deepEqual(await run({ rows: orphan }), ['current_state', 'datapoint_mappings', ['groupAddress', ['GA-1']]]);
+    assert.deepEqual(await run({ rows: [] }), [['groupAddress', ['GA-1']]]);
+    assert.deepEqual(await run({ rows: orphan, failing: true }), ['current_state']);
 });
 
 test('re-import removes devices and functions that are no longer exported', async() => {

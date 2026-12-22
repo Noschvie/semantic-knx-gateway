@@ -3,7 +3,6 @@
 // KNX Runtime Engine – https://github.com/Noschvie/semantic-knx-gateway.git
 
 import { createLogger } from '../utils/logger.js';
-import { isImportPruneEnabled } from './import-prune.js';
 
 export class SemanticMapper {
     constructor(resourceStore, stateEngine) {
@@ -93,7 +92,9 @@ export class SemanticMapper {
         // datapoint_mappings row whose datapoint_id was NOT part of this import
         // belongs to a removed/re-projected datapoint and would otherwise linger
         // as a stale duplicate for its group address.
-        if (isImportPruneEnabled()) {
+        const pruneEnabled =
+            String(process.env.IMPORT_PRUNE_ENABLED ?? 'false').toLowerCase() === 'true';
+        if (pruneEnabled) {
             const activeIds = new Set(newMappings.map(m => m.id).filter(Boolean));
             await this.pruneOrphanedMappings(activeIds);
         }
@@ -385,7 +386,8 @@ export class SemanticMapper {
     }
 
     /**
-     * Removes datapoint_mappings (and their current_state) whose datapoint_id was
+     * Removes datapoint_mappings (and their current_state), and afterwards the
+     * groupAddress resources, whose datapoint_id was
      * not part of the latest TTL import. Prevents stale duplicates when a
      * datapoint is removed from ETS or moved off a group address between TTL
      * versions.
@@ -411,6 +413,7 @@ export class SemanticMapper {
             );
 
             if (rows.length === 0) {
+                await this.resourceStore.removeMissingGroupAddresses(ids);
                 this.logger.info('[Prune] No orphaned datapoint mappings');
                 return 0;
             }
@@ -430,6 +433,10 @@ export class SemanticMapper {
                 'DELETE FROM datapoint_mappings WHERE NOT (datapoint_id = ANY($1))',
                 [ids],
             );
+
+            // Only after the mappings are gone: a datapoint that is still returned by
+            // the API keeps its semantic resource
+            await this.resourceStore.removeMissingGroupAddresses(ids);
 
             this.logger.info(`[Prune] Removed ${del.rowCount} orphaned datapoint mapping(s)`);
             return del.rowCount;
