@@ -19,7 +19,7 @@ function knxError(status, title, detail) {
 export function sitesRouter(semanticEngine) {
     const router = Router();
 
-    // ── GET /api/v1/sites ─────────────────────────────────────────────────────
+    // ── GET /api/v2/sites ─────────────────────────────────────────────────────
     // Spec §/sites: root locations only (no parentId), typeFilter, tagFilter, attributeFilter
     router.get('/', bearer('read'), async(req, res) => {
         try {

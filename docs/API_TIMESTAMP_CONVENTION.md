@@ -31,10 +31,10 @@ Example: `2026-07-11T09:53:33.895Z`
 - Client can convert to local timezone as needed
 
 **Affected Endpoints:**
-- `GET /api/v1/node`
+- `GET /api/v2/node`
 - `GET /api/v2/datapoints`
 - `POST /api/v2/datapoints`
-- `GET /api/v1/events`
+- `GET /api/v2/events`
 - WebSocket messages (`type: 'writeResult'`, `type: 'datapoint'`)
 
 **Example Response:**

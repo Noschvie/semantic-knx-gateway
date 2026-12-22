@@ -177,7 +177,7 @@ Resolves group addresses to semantic datapoint resources.
 | `dpt` | `TEXT` | Datapoint type |
 | `name` | `TEXT` | Human-readable name |
 | `location_id` | `TEXT` | Associated location UUID |
-| `device_id` | `TEXT` | Associated device UUID |
+| `device_id` | `TEXT` | Primary device: the connected device with the lowest individual address (all connected devices: `linkedToDevice` in `semantic_relationships`) |
 | `function_id` | `TEXT` | Associated function UUID |
 | `metadata` | `JSONB` | Additional semantic metadata |
 
@@ -380,12 +380,12 @@ Three write endpoints are available, all implemented via the shared `writeDatapo
 
 | Endpoint | Description |
 |----------|-------------|
-| `PUT /api/v1/datapoints/values` | Spec-compliant bulk write, responds `204 No Content` |
-| `PUT /api/v1/datapoints/` | Vendor extension: single datapoint write via JSON:API body |
-| `PUT /api/v1/datapoints/by-ga` | Vendor extension: write by group address (used e.g. by Tasmota Berry scripts) |
+| `PUT /api/v2/datapoints/values` | Spec-compliant bulk write, responds `204 No Content` |
+| `PUT /api/v2/datapoints/` | Vendor extension: single datapoint write via JSON:API body |
+| `PUT /api/v2/datapoints/by-ga` | Vendor extension: write by group address (used e.g. by Tasmota Berry scripts) |
 
 ```
-PUT /api/v1/datapoints/values  (or /by-ga or /)
+PUT /api/v2/datapoints/values  (or /by-ga or /)
   │
   ▼
 Route Handler (src/api/routes/datapoints.js)

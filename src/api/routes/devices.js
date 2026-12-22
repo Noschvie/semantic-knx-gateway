@@ -4,9 +4,10 @@
 
 import { Router } from 'express';
 import { bearer } from '../middleware/oauth-bearer.js';
-import { toDeviceResource } from './helpers/knx-iot-transform.js';
+import { toDeviceResource, toLocationResource } from './helpers/knx-iot-transform.js';
 import { paginate, stableUuid } from './helpers/knx-iot-uuid.js';
 import { parseFilters } from './helpers/knx-iot-filters.js';
+import { getDatapointUnion, toDatapointResourceWithHistoricalDpt } from './datapoints.js';
 
 // ── KNX IoT Spec §Errors ──────────────────────────────────────────────────────
 const KNX_SCHEMA_LINK = 'https://schema.knx.org/2020/api';
@@ -102,9 +103,16 @@ function applyAllFilters(resources, filters) {
     return result;
 }
 
+// ── Lookup Helper ─────────────────────────────────────────────────────────────
+
+async function findDevice(semanticEngine, id) {
+    const allDevices = await semanticEngine.getAllDevices();
+    return allDevices.find(d => stableUuid(d.id ?? d.uri ?? '') === id || d.id === id);
+}
+
 // ── Router ────────────────────────────────────────────────────────────────────
 
-export function devicesRouter(semanticEngine) {
+export function devicesRouter(semanticEngine, stateEngine) {
     const router = Router();
 
     // GET /api/v2/devices
@@ -136,16 +144,60 @@ export function devicesRouter(semanticEngine) {
         try {
             const { id } = req.params;
 
-            const allDevices = await semanticEngine.getAllDevices();
-            const device = allDevices.find(
-                d => stableUuid(d.id ?? d.uri ?? '') === id || d.id === id,
-            );
+            const device = await findDevice(semanticEngine, id);
 
             if (!device) {
                 return res.status(404).json(knxError(404, 'Not Found', `Device ${id} not found`));
             }
 
             res.json({ data: toDeviceResource(device) });
+        } catch (error) {
+            res.status(500).json(knxError(500, 'Internal Server Error', error.message));
+        }
+    });
+
+    // GET /api/v2/devices/:id/location
+    // Spec: data MAY be null when the device has no assembly location
+    router.get('/:id/location', bearer('read'), async(req, res) => {
+        try {
+            const { id } = req.params;
+
+            const device = await findDevice(semanticEngine, id);
+            if (!device) {
+                return res.status(404).json(knxError(404, 'Not Found', `Device ${id} not found`));
+            }
+
+            const location = await semanticEngine.getDeviceLocation(device.id);
+            res.json({ data: location ? toLocationResource(location) : null });
+        } catch (error) {
+            res.status(500).json(knxError(500, 'Internal Server Error', error.message));
+        }
+    });
+
+    // GET /api/v2/devices/:id/datapoints
+    // Every datapoint connected to the device. In contrast, /datapoints?filter[deviceId]
+    // only finds the datapoints whose primary device it is.
+    router.get('/:id/datapoints', bearer('read'), async(req, res) => {
+        try {
+            const { id } = req.params;
+            const rawNumber = req.query['page[number]'] ?? req.query.page?.number;
+            const rawSize   = req.query['page[size]']   ?? req.query.page?.size;
+
+            const device = await findDevice(semanticEngine, id);
+            if (!device) {
+                return res.status(404).json(knxError(404, 'Not Found', `Device ${id} not found`));
+            }
+
+            const datapointIds = new Set(await semanticEngine.getDeviceDatapointIds(device.id));
+            const datapoints   = (await getDatapointUnion(stateEngine)).filter(dp => datapointIds.has(dp.datapointId));
+            const resources    = await Promise.all(
+                datapoints.map(dp => toDatapointResourceWithHistoricalDpt(dp, stateEngine.dptHistory)),
+            );
+
+            const filteredResources = applyAllFilters(resources, parseFilters(req.query));
+            const { items, total, number, size } = paginate(filteredResources, rawNumber, rawSize);
+
+            res.json({ meta: { collection: { number, size, total } }, data: items });
         } catch (error) {
             res.status(500).json(knxError(500, 'Internal Server Error', error.message));
         }

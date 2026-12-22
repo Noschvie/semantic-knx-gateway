@@ -32,7 +32,7 @@ function defaultInstallationResource() {
         relationships: {
             // Spec §/installations/{id}: links to subscriptions
             installationSubscriptions: {
-                links: { related: '/api/v1/subscriptions' },
+                links: { related: '/subscriptions' },
             },
         },
     };
@@ -41,7 +41,7 @@ function defaultInstallationResource() {
 export function installationsRouter() {
     const router = Router();
 
-    // ── GET /api/v1/installations ─────────────────────────────────────────────
+    // ── GET /api/v2/installations ─────────────────────────────────────────────
     // Spec §/installations: page[number], page[size] only (no typeFilter etc.)
     router.get('/', bearer('read'), async(req, res) => {
         try {
@@ -57,7 +57,7 @@ export function installationsRouter() {
         }
     });
 
-    // ── GET /api/v1/installations/:installationId ─────────────────────────────
+    // ── GET /api/v2/installations/:installationId ─────────────────────────────
     // Spec §/installations/{installationId}
     router.get('/:installationId', bearer('read'), async(req, res) => {
         try {

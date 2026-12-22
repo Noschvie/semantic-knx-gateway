@@ -6,7 +6,7 @@ import { Router } from 'express';
 import { bearer } from '../middleware/oauth-bearer.js';
 import { DPT_NAME_MAP } from '../../utils/dpt-map.js';
 import { paginate, parsePage, stableUuid } from './helpers/knx-iot-uuid.js';
-import { toDatapointResource } from './helpers/knx-iot-transform.js';
+import { toDatapointResource, toDeviceResource, toFunctionResource } from './helpers/knx-iot-transform.js';
 import { decodeValueForKnx, toSpecValue } from './helpers/knx-iot-dpt.js';
 import { parseFilters } from './helpers/knx-iot-filters.js';
 import { hasValidLeadingDateTime, isRfc3339DateTime } from './helpers/rfc3339.js';
@@ -260,12 +260,37 @@ function buildDatapointUnion(datapointMappings, allStates) {
 }
 
 /**
+ * Loads mappings and current states and returns their union.
+ * @param {Object} stateEngine - State engine
+ * @returns {Promise<Array>} Union datapoint records
+ */
+export async function getDatapointUnion(stateEngine) {
+    const [allStates, datapointMappings] = await Promise.all([
+        stateEngine.getAllStates(),
+        getDatapointMappings(stateEngine),
+    ]);
+    return buildDatapointUnion(datapointMappings, allStates);
+}
+
+/**
+ * Finds a datapoint by UUID, internal id or group address.
+ */
+async function findDatapoint(stateEngine, id) {
+    return (await getDatapointUnion(stateEngine)).find(
+        (dp) => stableUuid(dp.datapointId ?? '') === id
+            || dp.datapointId === id
+            || dp.ga === id
+            || stableUuid(dp.ga ?? '') === id,
+    );
+}
+
+/**
  * Enriches a datapoint resource with historical DPT information
  * @param {Object} state - Datapoint state
  * @param {DptHistoryManager} dptHistory - DPT history manager instance
  * @returns {Promise<Object>} Enriched resource
  */
-async function toDatapointResourceWithHistoricalDpt(state, dptHistory) {
+export async function toDatapointResourceWithHistoricalDpt(state, dptHistory) {
     const resource = toDatapointResource(state);
 
     resource.meta = {
@@ -465,7 +490,7 @@ async function writeDatapointValue(uuid, value, stateEngine, tunnelManager) {
 
 // ── Router ────────────────────────────────────────────────────────────────────
 
-export function datapointsRouter(stateEngine, tunnelManager) {
+export function datapointsRouter(stateEngine, tunnelManager, semanticEngine) {
     const router = Router();
     const dptHistory = stateEngine.dptHistory;  // Reuse instance from StateEngine
 
@@ -803,6 +828,50 @@ export function datapointsRouter(stateEngine, tunnelManager) {
 
             const resource = await toDatapointResourceWithHistoricalDpt(datapoint, dptHistory);
             res.json({ data: resource });
+        } catch (error) {
+            res.status(500).json(knxError(500, 'Internal Server Error', error.message));
+        }
+    });
+
+    // ── GET /api/v2/datapoints/:id/device ─────────────────────────────────
+    // Spec: single item, data MAY be null. A group address is often connected to several
+    // devices: the primary one is returned, i.e. the one with the lowest individual address
+    // (same device as filter[deviceId]).
+    router.get('/:id/device', bearer('read'), async(req, res) => {
+        try {
+            const { id } = req.params;
+
+            const datapoint = await findDatapoint(stateEngine, id);
+            if (!datapoint) {
+                return res.status(404).json(knxError(404, 'Not Found', `Datapoint ${id} not found`));
+            }
+
+            const device = datapoint.deviceId ? await semanticEngine.getDevice(datapoint.deviceId) : null;
+            res.json({ data: device ? toDeviceResource(device) : null });
+        } catch (error) {
+            res.status(500).json(knxError(500, 'Internal Server Error', error.message));
+        }
+    });
+
+    // ── GET /api/v2/datapoints/:id/functions ──────────────────────────────
+    // Spec parameters: page[number], page[size], typeFilter, tagFilter, attributeFilter
+    router.get('/:id/functions', bearer('read'), async(req, res) => {
+        try {
+            const { id } = req.params;
+            const rawNumber = req.query['page[number]'] ?? req.query.page?.number;
+            const rawSize   = req.query['page[size]']   ?? req.query.page?.size;
+
+            const datapoint = await findDatapoint(stateEngine, id);
+            if (!datapoint) {
+                return res.status(404).json(knxError(404, 'Not Found', `Datapoint ${id} not found`));
+            }
+
+            const resources = (await semanticEngine.getDatapointFunctions(datapoint.datapointId)).map(toFunctionResource);
+
+            const filteredResources = applyAllFilters(resources, parseFilters(req.query));
+            const { items, total, number, size } = paginate(filteredResources, rawNumber, rawSize);
+
+            res.json({ meta: { collection: { number, size, total } }, data: items });
         } catch (error) {
             res.status(500).json(knxError(500, 'Internal Server Error', error.message));
         }

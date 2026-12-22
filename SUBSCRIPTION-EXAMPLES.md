@@ -16,7 +16,7 @@ Aktuell gibt es in der Runtime:
 
 ### 1.1 OAuth-Token mit Scope `manage`
 
-Alle Endpunkte unter `/api/v1/subscriptions` sind mit Bearer-Auth geschuetzt und benoetigen den Scope `manage`.
+Alle Endpunkte unter `/api/v2/subscriptions` sind mit Bearer-Auth geschuetzt und benoetigen den Scope `manage`.
 
 ```bash
 TOKEN=$(curl -s -X POST http://localhost:3000/oauth/access \
@@ -38,7 +38,7 @@ TOKEN=$(curl -s -X POST http://localhost:3000/oauth/access \
 ### 2.1 Subscription anlegen
 
 ```bash
-curl -X POST http://localhost:3000/api/v1/subscriptions \
+curl -X POST http://localhost:3000/api/v2/subscriptions \
   -H "Authorization: Bearer ${TOKEN}" \
   -H 'Accept: application/vnd.api+json' \
   -H 'Content-Type: application/vnd.api+json' \
@@ -79,7 +79,7 @@ curl -X POST http://localhost:3000/api/v1/subscriptions \
     "relationships": {
       "subscriptionDatapoints": {
         "links": {
-          "related": "http://localhost:3000/api/v1/subscriptions/123e4567-e89b-12d3-a456-426614174000/datapoints"
+          "related": "http://localhost:3000/api/v2/subscriptions/123e4567-e89b-12d3-a456-426614174000/datapoints"
         }
       }
     }
@@ -118,7 +118,7 @@ Hinweise:
       "id": "123e4567-e89b-12d3-a456-426614174001",
       "type": "datapoint",
       "links": {
-        "self": "/api/v1/datapoints/123e4567-e89b-12d3-a456-426614174001"
+        "self": "/api/v2/datapoints/123e4567-e89b-12d3-a456-426614174001"
       },
       "attributes": {
         "value": "1",
@@ -168,13 +168,13 @@ function verifySignature({ callbackUrl, rawBody, date, contentLength, signatureH
 
 Alle Endpunkte benoetigen `Authorization: Bearer <token>` mit Scope `manage`.
 
-- `GET /api/v1/subscriptions`
-- `GET /api/v1/subscriptions/:id`
-- `PATCH /api/v1/subscriptions/:id` (nur `url`, `secret`, `caCert`, `lifetime`)
-- `DELETE /api/v1/subscriptions/:id`
-- `GET /api/v1/subscriptions/:id/datapoints`
-- `GET /api/v1/subscriptions/:id/installations`
-- `GET /api/v1/subscriptions/:id/node`
+- `GET /api/v2/subscriptions`
+- `GET /api/v2/subscriptions/:id`
+- `PATCH /api/v2/subscriptions/:id` (nur `url`, `secret`, `caCert`, `lifetime`)
+- `DELETE /api/v2/subscriptions/:id`
+- `GET /api/v2/subscriptions/:id/datapoints`
+- `GET /api/v2/subscriptions/:id/installations`
+- `GET /api/v2/subscriptions/:id/node`
 
 Wichtig: Relationships koennen bei `PATCH` nicht geaendert werden.
 
@@ -184,7 +184,7 @@ Wichtig: Relationships koennen bei `PATCH` nicht geaendert werden.
 
 Ein WebSocket-Subscription-Endpoint ist in der aktuellen Implementierung nicht vorhanden.
 
-- Kein `GET /api/v1/.../ws`
+- Kein `GET /api/v2/.../ws`
 - Kein WebSocket-Dispatch im `CallbackDispatcher`
 - Event-Dispatch erfolgt aktuell nur ueber HTTP Callback
 

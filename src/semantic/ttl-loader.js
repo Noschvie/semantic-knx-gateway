@@ -86,8 +86,9 @@ export class TTLLoader {
      * @returns {number} Sort value
      */
     #sortPhys(a, b) {
-        const pa = (a ?? '9.9.999').split('.').map(Number);
-        const pb = (b ?? '9.9.999').split('.').map(Number);
+        // Devices without an address go last (areas and lines go up to 15)
+        const pa = (a || '99.99.999').split('.').map(Number);
+        const pb = (b || '99.99.999').split('.').map(Number);
         return pa[0] - pb[0] || pa[1] - pb[1] || pa[2] - pb[2];
     }
 
@@ -451,6 +452,10 @@ export class TTLLoader {
                     });
                 }
             }
+            // The first device is the primary one (datapoint_mappings.device_id), so the
+            // order must not depend on the order of the export.
+            connectedDevices.sort((a, b) => this.#sortPhys(a.physAddr, b.physAddr)
+                || a.deviceId.localeCompare(b.deviceId, 'en', { numeric: true }));
 
             groupAddresses.push({
                 uri: gaNode.value.split('#').pop(),

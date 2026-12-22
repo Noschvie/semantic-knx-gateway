@@ -3,7 +3,6 @@
 // KNX Runtime Engine – https://github.com/Noschvie/semantic-knx-gateway.git
 
 import { createLogger } from '../utils/logger.js';
-import { stableUuid } from '../api/routes/helpers/knx-iot-uuid.js';
 
 export class ResourceStore {
     constructor(db) {
@@ -231,6 +230,22 @@ export class ResourceStore {
     }
 
     /**
+     * Get the ids of all resources that point to an object via a predicate
+     * (e.g. the group addresses of a device: predicate 'linkedToDevice').
+     * @param {string} object - Object resource id
+     * @param {string} predicate - Relationship predicate
+     * @returns {Promise<string[]>} Subject ids
+     */
+    async getRelatedSubjectIds(object, predicate) {
+        const result = await this.db.query(
+            'SELECT subject FROM semantic_relationships WHERE object = $1 AND predicate = $2',
+            [object, predicate],
+        );
+
+        return result.rows.map(row => row.subject);
+    }
+
+    /**
      * Convenience: get application functions stored under the type 'applicationFunction'
      * Enriches each function with its linked group address URIs from the relationships table.
      */
@@ -342,34 +357,4 @@ export class ResourceStore {
                 : row.resource,
         );
     }
-}
-
-/**
- * Transforms a function into a JSON:API resource.
- */
-export function toFunctionResource(fn) {
-    const uuid = stableUuid(fn.id ?? fn.uri ?? '');
-
-    // Build datapoint relationship links for each linked group address
-    const groupAddressLinks = (fn.groupAddressUris ?? []).map(gaUri => ({
-        id:   stableUuid(gaUri),
-        type: 'datapoint',
-    }));
-
-    return {
-        id:   uuid,
-        type: 'function',
-        attributes: { title: fn.name ?? '' },
-        meta: {
-            '@type':     ['knx:function'],
-            internalId:  fn.id,
-            uri:         fn.uri,
-            groupAddressCount: fn.groupAddressUris?.length ?? fn.groupAddressCount ?? 0,
-        },
-        relationships: {
-            datapoints: groupAddressLinks.length > 0
-                ? { data: groupAddressLinks }
-                : { links: { related: `/api/v1/datapoints?filter[functionId]=${uuid}` } },
-        },
-    };
 }

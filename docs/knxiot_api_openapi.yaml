@@ -70,7 +70,7 @@ servers:
         default: gateway.knx.local
       path:
         description: corresponds to the URL base part of the KNX IoT 3rd Party API endpoints
-        default: api/v1
+        default: api/v2
 
 tags:
   - name: authorization
