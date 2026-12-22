@@ -71,7 +71,7 @@ const isBlank = (value) => value === undefined || value === null || value === ''
  * Transforms a device into a JSON:API resource.
  * Attributes without information are omitted. `mediaType` and `state` are not part of
  * the specification and carry the namespace of the KNX core ontology they are read from.
- * `physAddr` is deprecated and only kept for one release; use `individualAddress`.
+ * The individual address is `individualAddress`, as in the specification.
  */
 export function toDeviceResource(dev) {
     const uuid = stableUuid(dev.id ?? dev.uri ?? '');
@@ -82,7 +82,6 @@ export function toDeviceResource(dev) {
         orderNumber:       dev.orderNumber,
         serialNumber:      dev.serialNumber,
         individualAddress: dev.physAddr,
-        physAddr:          dev.physAddr,
         lastModified:      dev.lastModified,
         lastDownloaded:    dev.lastDownloaded,
         'core:mediaType':  dev.mediaType,

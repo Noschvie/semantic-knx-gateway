@@ -123,7 +123,6 @@ echo "$BODY" | jq -r '[.data[]? | (.relationships // {}) | keys[]] | unique | jo
 note "device attributes: $(echo "$BODY" | jq -r '[.data[]? | .attributes | keys[]] | unique | join(", ")')"
 note "device relationships: $(echo "$BODY" | jq -r '[.data[]? | (.relationships // {}) | keys[]] | unique | join(", ")')"
 echo "   devices with individualAddress: $(echo "$BODY" | jq '[.data[]? | select(.attributes.individualAddress != null)] | length')"
-echo "   devices with physAddr:          $(echo "$BODY" | jq '[.data[]? | select(.attributes.physAddr != null)] | length')"
 
 DEV_ID=$(echo "$BODY" | jq -r '.data[0].id // empty')
 if [[ -n "$DEV_ID" ]]; then
