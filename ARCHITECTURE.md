@@ -299,7 +299,9 @@ Primary key: `(subject, predicate, object)` — inserts use `ON CONFLICT DO NOTH
 
 Indexes on `(subject, predicate)` and `(object, predicate)`.
 
-Known predicates include `hasGroupAddress`, `hasDatapoint`, `containsDevice`, and `linkedToDevice`. The full set of predicates is determined by the KNX TTL export content and the Graph Builder's mapping logic.
+Known predicates include `hasFloor`, `hasRoom`, `containsDevice` (location → device, for buildings, floors and rooms), `containsFunction` (location → application function, from `loc:hasApplicationFunction`), `hasGroupAddress`, `hasDatapoint`, and `linkedToDevice`. The full set of predicates is determined by the KNX TTL export content and the Graph Builder's mapping logic.
+
+Every TTL import replaces the whole table inside its transaction, and removes `location` resources that are no longer part of the export. Location ids are the ETS identifiers of the spaces (e.g. `BP-6`); they fall back to name-based slugs only when the export carries no identifier.
 
 ---
 

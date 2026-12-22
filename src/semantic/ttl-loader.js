@@ -153,6 +153,94 @@ export class TTLLoader {
         return m ? m[0] : null;
     }
 
+    /**
+     * Identity of a space (building, floor or room): the ETS identifier from the
+     * node URI (e.g. "BP-6"), which is unique within the project - unlike the name.
+     * @param {Object} dataset - RDF Dataset
+     * @param {Object} node - Space node
+     * @returns {{id: (string|null), uri: (string|null), name: string}}
+     */
+    #spaceIdentity(dataset, node) {
+        const isNamed = node.termType === 'NamedNode';
+        return {
+            id: isNamed ? node.value.split('#').pop() : null,
+            uri: isNamed ? node.value : null,
+            name: this.#getLabel(dataset, node),
+        };
+    }
+
+    /**
+     * Ids of the application functions assigned to a space (loc:hasApplicationFunction).
+     * @param {Object} dataset - RDF Dataset
+     * @param {Object} node - Space node
+     * @returns {string[]} Function ids
+     */
+    #spaceFunctions(dataset, node) {
+        return [...dataset.match(node, LOC.hasApplicationFunction)].map((q) => q.object.value.split('#').pop());
+    }
+
+    /**
+     * Collects the devices a space contains (loc:containsEquipment) and records the
+     * location context of each device in the deviceMap.
+     * @param {Object} dataset - RDF Dataset
+     * @param {Object} space - Space node
+     * @param {Map} deviceMap - Device map, updated with the context
+     * @param {Object} context - Location context (room, roomKey, floor, building)
+     * @returns {Array} Devices sorted by physical address
+     */
+    #collectDevices(dataset, space, deviceMap, context) {
+        const devices = [];
+
+        for (const eQuad of dataset.match(space, LOC.containsEquipment)) {
+            const deviceUri = eQuad.object.value.split('#').pop();
+            if (!deviceMap.has(deviceUri)) continue;
+
+            const info = deviceMap.get(deviceUri);
+            devices.push(info);
+            deviceMap.set(info.uri, { ...info, ...context });
+            this.logger.debug(`  Device in "${context.room ?? context.floor ?? context.building}": "${info.label}" (${info.uri})`);
+        }
+
+        return devices.sort((a, b) => this.#sortPhys(a.physAddr, b.physAddr));
+    }
+
+    /**
+     * Rooms/spaces directly below a floor or building (hasRoom, hasSpace), deduplicated.
+     * The RDF terms are kept as they are: blank nodes must not be turned into named nodes.
+     * @param {Object} dataset - RDF Dataset
+     * @param {Object} parent - Floor or building node
+     * @returns {Object[]} Room nodes
+     */
+    #childSpaces(dataset, parent) {
+        const rooms = new Map();
+        for (const predicate of [LOC.hasRoom, LOC.hasSpace]) {
+            for (const q of dataset.match(parent, predicate)) {
+                rooms.set(q.object.value, q.object);
+            }
+        }
+        return [...rooms.values()];
+    }
+
+    #buildRoomEntry(dataset, room, deviceMap, floorName, buildingName) {
+        const roomEntry = {
+            ...this.#spaceIdentity(dataset, room),
+            // Distinguishes rooms without an ETS identifier (blank nodes) when counting group addresses
+            key: room.value,
+            devices: [],
+            functions: this.#spaceFunctions(dataset, room),
+            groupAddresses: [],
+        };
+
+        roomEntry.devices = this.#collectDevices(dataset, room, deviceMap, {
+            room: roomEntry.name,
+            roomKey: roomEntry.key,
+            floor: floorName,
+            building: buildingName,
+        });
+
+        return roomEntry;
+    }
+
     // Load Dataset
 
     /**
@@ -243,7 +331,18 @@ export class TTLLoader {
         for (const bQuad of dataset.match(siteNode, LOC.hasBuilding)) {
             buildingCount++;
             const building = bQuad.object;
-            const buildingEntry = { name: this.#getLabel(dataset, building), floors: [] };
+            const buildingEntry = {
+                ...this.#spaceIdentity(dataset, building),
+                devices: [],
+                functions: this.#spaceFunctions(dataset, building),
+                floors: [],
+            };
+
+            // Devices assigned directly to the building. Floors and rooms below
+            // are processed afterwards, so a more specific assignment wins.
+            buildingEntry.devices = this.#collectDevices(dataset, building, deviceMap, {
+                building: buildingEntry.name,
+            });
 
             // Try to get floors first
             const floorQuads = [...dataset.match(building, LOC.hasFloor)];
@@ -253,43 +352,27 @@ export class TTLLoader {
                 for (const fQuad of floorQuads) {
                     floorCount++;
                     const floor = fQuad.object;
-                    const floorEntry = { name: this.#getLabel(dataset, floor), rooms: [] };
+                    const floorEntry = {
+                        ...this.#spaceIdentity(dataset, floor),
+                        devices: [],
+                        functions: this.#spaceFunctions(dataset, floor),
+                        rooms: [],
+                    };
 
-                    const roomUris = new Set([
-                        ...[...dataset.match(floor, LOC.hasRoom)].map((q) => q.object.value),
-                        ...[...dataset.match(floor, LOC.hasSpace)].map((q) => q.object.value),
-                    ]);
+                    floorEntry.devices = this.#collectDevices(dataset, floor, deviceMap, {
+                        floor: floorEntry.name,
+                        building: buildingEntry.name,
+                    });
 
-                    this.logger.debug(`Floor "${floorEntry.name}": found ${roomUris.size} rooms`);
+                    const rooms = this.#childSpaces(dataset, floor);
 
-                    for (const roomUri of roomUris) {
+                    this.logger.debug(`Floor "${floorEntry.name}": found ${rooms.length} rooms`);
+
+                    for (const room of rooms) {
                         roomCount++;
-                        const room = rdf.namedNode(roomUri);
-                        const roomEntry = {
-                            name: this.#getLabel(dataset, room),
-                            devices: [],
-                            groupAddresses: [],
-                        };
-
-                        // Find devices in this room (via containsEquipment)
-                        for (const eQuad of dataset.match(room, LOC.containsEquipment)) {
-                            const deviceUri = eQuad.object.value.split('#').pop();
-                            if (deviceMap.has(deviceUri)) {
-                                const info = deviceMap.get(deviceUri);
-                                roomEntry.devices.push(info);
-                                // Update deviceMap with room/floor/building context
-                                deviceMap.set(info.uri, {
-                                    ...info,
-                                    room: roomEntry.name,
-                                    floor: floorEntry.name,
-                                    building: buildingEntry.name,
-                                });
-                                this.logger.debug(`  Device in room: "${info.label}" (${info.uri})`);
-                            }
-                        }
-
-                        roomEntry.devices.sort((a, b) => this.#sortPhys(a.physAddr, b.physAddr));
-                        floorEntry.rooms.push(roomEntry);
+                        floorEntry.rooms.push(
+                            this.#buildRoomEntry(dataset, room, deviceMap, floorEntry.name, buildingEntry.name),
+                        );
                     }
 
                     floorEntry.rooms.sort((a, b) => a.name.localeCompare(b.name));
@@ -297,44 +380,20 @@ export class TTLLoader {
                 }
             } else {
                 // Fallback: Structure without floors (Building → hasRoom/hasSpace directly)
-                const roomUris = new Set([
-                    ...[...dataset.match(building, LOC.hasRoom)].map((q) => q.object.value),
-                    ...[...dataset.match(building, LOC.hasSpace)].map((q) => q.object.value),
-                ]);
+                const rooms = this.#childSpaces(dataset, building);
 
-                this.logger.debug(`Building "${buildingEntry.name}": found ${roomUris.size} rooms (no floor hierarchy)`);
+                this.logger.debug(`Building "${buildingEntry.name}": found ${rooms.length} rooms (no floor hierarchy)`);
 
-                if (roomUris.size > 0) {
+                if (rooms.length > 0) {
                     // Create a default floor for rooms without floor hierarchy
-                    const defaultFloor = { name: 'Ground', rooms: [] };
+                    const defaultFloor = { name: 'Ground', devices: [], functions: [], rooms: [] };
                     floorCount++;
 
-                    for (const roomUri of roomUris) {
+                    for (const room of rooms) {
                         roomCount++;
-                        const room = rdf.namedNode(roomUri);
-                        const roomEntry = {
-                            name: this.#getLabel(dataset, room),
-                            devices: [],
-                            groupAddresses: [],
-                        };
-
-                        for (const eQuad of dataset.match(room, LOC.containsEquipment)) {
-                            const deviceUri = eQuad.object.value.split('#').pop();
-                            if (deviceMap.has(deviceUri)) {
-                                const info = deviceMap.get(deviceUri);
-                                roomEntry.devices.push(info);
-                                deviceMap.set(info.uri, {
-                                    ...info,
-                                    room: roomEntry.name,
-                                    floor: defaultFloor.name,
-                                    building: buildingEntry.name,
-                                });
-                                this.logger.debug(`  Device in room: "${info.label}" (${info.uri})`);
-                            }
-                        }
-
-                        roomEntry.devices.sort((a, b) => this.#sortPhys(a.physAddr, b.physAddr));
-                        defaultFloor.rooms.push(roomEntry);
+                        defaultFloor.rooms.push(
+                            this.#buildRoomEntry(dataset, room, deviceMap, defaultFloor.name, buildingEntry.name),
+                        );
                     }
 
                     defaultFloor.rooms.sort((a, b) => a.name.localeCompare(b.name));
@@ -367,6 +426,7 @@ export class TTLLoader {
                         label: d.label,
                         physAddr: d.physAddr,
                         room: d.room,
+                        roomKey: d.roomKey,
                         floor: d.floor,
                     });
                 }
@@ -430,15 +490,16 @@ export class TTLLoader {
             });
         }
 
-        // Assign GAs to rooms
+        // Assign GAs to rooms (keyed per room - room names are not unique)
         const roomGAMap = new Map();
         for (const ga of groupAddresses) {
             for (const d of ga.connectedDevices) {
-                if (!roomGAMap.has(d.room)) {
-                    roomGAMap.set(d.room, []);
+                if (!d.roomKey) continue;
+                if (!roomGAMap.has(d.roomKey)) {
+                    roomGAMap.set(d.roomKey, []);
                 }
-                if (!roomGAMap.get(d.room).find((x) => x.address === ga.address)) {
-                    roomGAMap.get(d.room).push(ga);
+                if (!roomGAMap.get(d.roomKey).find((x) => x.address === ga.address)) {
+                    roomGAMap.get(d.roomKey).push(ga);
                 }
             }
         }
@@ -446,7 +507,7 @@ export class TTLLoader {
         for (const b of topology.buildings) {
             for (const f of b.floors) {
                 for (const r of f.rooms) {
-                    r.groupAddresses = roomGAMap.get(r.name) ?? [];
+                    r.groupAddresses = roomGAMap.get(r.key) ?? [];
                 }
             }
         }
