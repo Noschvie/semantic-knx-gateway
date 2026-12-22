@@ -5,7 +5,9 @@
 import { Router } from 'express';
 import { bearer } from '../middleware/oauth-bearer.js';
 import { paginate, stableUuid } from './helpers/knx-iot-uuid.js';
-import { getAllLocations, toLocationResource, toDeviceResource } from './helpers/knx-iot-transform.js';
+import {
+    getAllLocations, toLocationResource, toDeviceResource, toFunctionResource,
+} from './helpers/knx-iot-transform.js';
 import { parseFilters } from './helpers/knx-iot-filters.js';
 
 // KNX IoT Spec §Errors
@@ -179,6 +181,30 @@ export function locationsRouter(semanticEngine) {
             const filters           = parseFilters(req.query);
             const filteredResources = applyAllFilters(resources, filters);
 
+            const { items, total, number, size } = paginate(filteredResources, rawNumber, rawSize);
+
+            res.json({ meta: { collection: { number, size, total } }, data: items });
+        } catch (error) {
+            res.status(500).json(knxError(500, 'Internal Server Error', error.message));
+        }
+    });
+
+    // ── GET /api/v2/locations/:id/functions ───────────────────────────────
+    // Spec-Parameter: page[number], page[size], typeFilter, tagFilter, attributeFilter
+    router.get('/:id/functions', bearer('read'), async(req, res) => {
+        try {
+            const rawNumber = req.query['page[number]'] ?? req.query.page?.number;
+            const rawSize   = req.query['page[size]']   ?? req.query.page?.size;
+
+            const { loc } = await findLocation(semanticEngine, req.params.id);
+
+            if (!loc) {
+                return res.status(404).json(knxError(404, 'Not Found', `Location ${req.params.id} not found`));
+            }
+
+            const resources = (await semanticEngine.getLocationFunctions(loc.id)).map(toFunctionResource);
+
+            const filteredResources = applyAllFilters(resources, parseFilters(req.query));
             const { items, total, number, size } = paginate(filteredResources, rawNumber, rawSize);
 
             res.json({ meta: { collection: { number, size, total } }, data: items });

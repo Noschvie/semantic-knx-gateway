@@ -443,9 +443,9 @@ export class RestAPI {
         });
 
         // ── API v2 KNX IoT routes ─────────────────────────────────────────────
-        this.app.use(`${API_BASE}/datapoints`, datapointsRouter(this.stateEngine, this.tunnelManager));
+        this.app.use(`${API_BASE}/datapoints`, datapointsRouter(this.stateEngine, this.tunnelManager, this.semanticEngine));
         this.app.use(`${API_BASE}/functions`, functionsRouter(this.semanticEngine));
-        this.app.use(`${API_BASE}/devices`, devicesRouter(this.semanticEngine));
+        this.app.use(`${API_BASE}/devices`, devicesRouter(this.semanticEngine, this.stateEngine));
         this.app.use(`${API_BASE}/locations`, locationsRouter(this.semanticEngine));
         this.app.use(`${API_BASE}/installations`, installationsRouter());
         this.app.use(`${API_BASE}/node`, nodeRouter(this.stateEngine));
