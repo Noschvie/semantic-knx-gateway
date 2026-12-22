@@ -8,6 +8,31 @@ contributors and users to follow meaningful changes over time.
 Unreleased
 ----------
 
+### Fixed
+
+- **`GET /api/v2/locations/{id}/devices` returned no devices** — The route compared the
+  location id with the room name, which never matched. It now reads the stored
+  `containsDevice` relationship, so every room returns exactly its devices. Devices
+  assigned directly to a floor or a building are linked to it as well. (#119)
+- **Rooms with the same name shared devices and group addresses** — `gaCount` of a room
+  was keyed by the room name, and two rooms with the same name on one floor got the same
+  location id. (#119)
+- **A device moved in ETS stayed in its old room** — A TTL import replaces the stored
+  relationships within its transaction and removes locations that are no longer part of
+  the export. (#119)
+- **`GET /api/v2/functions/{id}/location` always returned `null`** — The assignment
+  `loc:hasApplicationFunction` of the ETS export is stored as `containsFunction`
+  (location → function) and used by the route. Functions without an assignment still
+  return `null`. (#122)
+
+### Changed
+
+- **Location ids are the ETS identifiers** — Buildings, floors and rooms use their
+  identifier from the export (e.g. `BP-6`) as id instead of a slug of the names. Only
+  spaces without an identifier keep the name-based id. **The ids and therefore the public
+  UUIDs of all locations change once** with the first import after the update; clients
+  that stored a location UUID must read it again. (#119)
+
 2026-12-18.2
 ------------
 
