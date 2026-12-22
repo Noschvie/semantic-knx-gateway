@@ -13,6 +13,7 @@ process.env.OAUTH_CLIENTS = JSON.stringify({
 });
 const { GraphBuilder } = await import('../../src/semantic/graph-builder.js');
 const { ResourceStore } = await import('../../src/semantic/resource-store.js');
+const { SemanticEngine } = await import('../../src/semantic/semantic-engine.js');
 const { RestAPI } = await import('../../src/api/rest-api.js');
 
 const PREFIXES = `
@@ -191,7 +192,7 @@ test('GET /functions/{id}/location returns the assigned location or null', async
 
 // ── Re-import ─────────────────────────────────────────────────────────────────
 
-// In-memory stand-in for the three statements storeGraph issues
+// In-memory stand-in for the statements storeGraph issues
 function fakeDb() {
     const resources = new Map();
     const relationships = new Map();
@@ -216,7 +217,12 @@ function fakeDb() {
         rollback: async() => {},
     };
     return {
-        db: { beginTransaction: async() => txn },
+        db: {
+            beginTransaction: async() => txn,
+            query: async(_sql, [type]) => ({
+                rows: [...resources.values()].filter(row => row.type === type).map(({ resource }) => ({ resource })),
+            }),
+        },
         ids: type => [...resources].filter(([, r]) => r.type === type).map(([id]) => id).sort(),
         locationIds: () => [...resources].filter(([, r]) => r.type === 'location').map(([id]) => id).sort(),
         targets: (subject, predicate) => [...relationships.values()]
@@ -307,21 +313,85 @@ test('spaces nested in rooms and rooms below a building with floors become locat
     assert.equal(graph.locations.find(l => l.id === 'BP-4').gaCount, 1);
 });
 
-test('an import without locations leaves the stored state untouched', async() => {
-    const fake = fakeDb();
-    const store = new ResourceStore(fake.db);
-    const warnings = [];
-    store.logger = { ...store.logger, warn: message => warnings.push(message), info() {}, debug() {} };
+const TTL_WITHOUT_LOCATIONS = `${PREFIXES}
+prj:DI-1 a core:Device; dct:title "Umbenannt" .
+prj:DI-9 a core:Device; dct:title "Neu" .
+prj:GA-9 knx:groupAddress 2569; dct:title "Neu"; core:groups prj:DI-9 .
+`;
 
-    await store.storeGraph(await buildGraph(TTL));
-    await store.storeGraph(await buildGraph(`${PREFIXES}
-prj:DI-1 a core:Device; dct:title "Aktor" .
-`));
+test('an import without locations changes neither the stored graph nor the mappings', async() => {
+    const fake = fakeDb();
+    const mapped = [];
+    const engine = new SemanticEngine(fake.db, {
+        backfillDeviceIds: async() => {},
+        loadDatapointMappings: async() => {},
+    });
+    engine.semanticMapper.mapDatapointsToStateEngine = async graph => mapped.push(graph.groupAddresses.map(ga => ga.id));
+    const warnings = [];
+    engine.resourceStore.logger = { info() {}, error() {}, warn: message => warnings.push(message) };
+
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ttl-'));
+    const file = path.join(dir, 'export.ttl');
+    try {
+        fs.writeFileSync(file, TTL);
+        await engine.initialize(file);
+        fs.writeFileSync(file, TTL_WITHOUT_LOCATIONS);
+        await engine.initialize(file);
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
 
     assert.deepEqual(fake.locationIds(), ['BP-1', 'BP-2', 'BP-3', 'BP-4', 'BP-5', 'BP-6', 'BP-7']);
     assert.deepEqual(fake.ids('device'), ['DI-1', 'DI-2', 'DI-3', 'DI-4', 'DI-5']);
+    assert.deepEqual(fake.ids('groupAddress'), ['GA-1', 'GA-2']);
     assert.deepEqual(fake.targets('BP-4', 'containsDevice'), ['DI-1']);
+    assert.equal((await engine.getAllDevices()).find(d => d.id === 'DI-1').name, 'Aktor Bad 1');
+    assert.deepEqual(mapped, [['GA-1', 'GA-2']]);
+    assert.deepEqual([...engine.getGasByDevice('DI-1')], ['1/2/1']);
     assert.equal(warnings.length, 1);
+});
+
+test('a project without a building structure is imported into an empty database', async() => {
+    const fake = fakeDb();
+
+    assert.equal(await new ResourceStore(fake.db).storeGraph(await buildGraph(TTL_WITHOUT_LOCATIONS)), true);
+    assert.deepEqual(fake.ids('device'), ['DI-1', 'DI-9']);
+    assert.deepEqual(fake.ids('groupAddress'), ['GA-9']);
+});
+
+test('sibling rooms with the same name and without an ETS identifier stay separate', async() => {
+    const graph = await buildGraph(`${PREFIXES}
+prj:P-1  loc:hasBuilding prj:BP-1 .
+prj:BP-1 dct:title "Haus"; loc:hasFloor prj:BP-2 .
+prj:BP-2 dct:title "EG"; loc:hasRoom [ dct:title "Flur"; loc:containsEquipment prj:DI-1 ],
+                                     [ dct:title "Flur"; loc:containsEquipment prj:DI-2 ] .
+prj:DI-1 a core:Device; dct:title "Aktor 1" .
+prj:DI-2 a core:Device; dct:title "Aktor 2" .
+`);
+
+    assert.deepEqual(graph.locations.filter(l => l.subtype === 'room').map(l => l.id), ['BP-2_flur', 'BP-2_flur_2']);
+    assert.deepEqual(related(graph, 'BP-2_flur', 'containsDevice'), ['DI-1']);
+    assert.deepEqual(related(graph, 'BP-2_flur_2', 'containsDevice'), ['DI-2']);
+});
+
+test('group addresses that are no longer exported are only removed with IMPORT_PRUNE_ENABLED', async t => {
+    const previous = process.env.IMPORT_PRUNE_ENABLED;
+    t.after(() => {
+        if (previous === undefined) delete process.env.IMPORT_PRUNE_ENABLED;
+        else process.env.IMPORT_PRUNE_ENABLED = previous;
+    });
+    const fake = fakeDb();
+    const store = new ResourceStore(fake.db);
+    const changed = await buildGraph(TTL.replace(/^prj:GA-2 .*$/m, ''));
+
+    process.env.IMPORT_PRUNE_ENABLED = 'false';
+    await store.storeGraph(await buildGraph(TTL));
+    await store.storeGraph(changed);
+    assert.deepEqual(fake.ids('groupAddress'), ['GA-1', 'GA-2']);
+
+    process.env.IMPORT_PRUNE_ENABLED = 'true';
+    await store.storeGraph(changed);
+    assert.deepEqual(fake.ids('groupAddress'), ['GA-1']);
 });
 
 test('re-import removes devices and functions that are no longer exported', async() => {

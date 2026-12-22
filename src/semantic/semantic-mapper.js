@@ -3,6 +3,7 @@
 // KNX Runtime Engine – https://github.com/Noschvie/semantic-knx-gateway.git
 
 import { createLogger } from '../utils/logger.js';
+import { isImportPruneEnabled } from './import-prune.js';
 
 export class SemanticMapper {
     constructor(resourceStore, stateEngine) {
@@ -92,9 +93,7 @@ export class SemanticMapper {
         // datapoint_mappings row whose datapoint_id was NOT part of this import
         // belongs to a removed/re-projected datapoint and would otherwise linger
         // as a stale duplicate for its group address.
-        const pruneEnabled =
-            String(process.env.IMPORT_PRUNE_ENABLED ?? 'false').toLowerCase() === 'true';
-        if (pruneEnabled) {
+        if (isImportPruneEnabled()) {
             const activeIds = new Set(newMappings.map(m => m.id).filter(Boolean));
             await this.pruneOrphanedMappings(activeIds);
         }

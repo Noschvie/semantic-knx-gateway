@@ -71,27 +71,41 @@ export class GraphBuilder {
      *
      * The ETS identifier of a space is used as id when the topology carries one:
      * names are not unique (two rooms "Bad" on one floor), identifiers are.
-     * Entries without one fall back to the parent id plus the name.
+     * Entries without one fall back to the parent id plus the name; if that id is
+     * taken, a number is appended ("_2"). Blank node labels are no alternative: they
+     * are assigned by the parser and change between exports.
      * @param {Object} topology - Topology object
      * @returns {Array<{id: string, parentId: (string|null), subtype: string, entry: Object}>}
      */
     flattenTopology(topology) {
         const nodes = [];
+        const usedIds = new Set();
+
+        const locationId = (entry, parentId) => {
+            let id = entry.id;
+            if (!id) {
+                const base = (parentId ? `${parentId}_` : '') + this.extractId(entry.name);
+                id = base;
+                for (let n = 2; usedIds.has(id); n++) id = `${base}_${n}`;
+            }
+            usedIds.add(id);
+            return id;
+        };
 
         const addRooms = (rooms, parentId) => {
             for (const room of rooms ?? []) {
-                const id = room.id ?? `${parentId}_${this.extractId(room.name)}`;
+                const id = locationId(room, parentId);
                 nodes.push({ id, parentId, subtype: 'room', entry: room });
                 addRooms(room.rooms, id);
             }
         };
 
         for (const building of topology.buildings) {
-            const buildingId = building.id ?? this.extractId(building.name);
+            const buildingId = locationId(building, null);
             nodes.push({ id: buildingId, parentId: null, subtype: 'building', entry: building });
 
             for (const floor of building.floors) {
-                const floorId = floor.id ?? `${buildingId}_${this.extractId(floor.name)}`;
+                const floorId = locationId(floor, buildingId);
                 nodes.push({ id: floorId, parentId: buildingId, subtype: 'floor', entry: floor });
                 addRooms(floor.rooms, floorId);
             }

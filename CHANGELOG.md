@@ -30,10 +30,13 @@ Unreleased
   and duplicate references are ignored. (#125)
 - **Deleted devices and functions stayed in the database** — A TTL import now also
   removes `device` and `applicationFunction` resources that are no longer part of the
-  export. (#125)
-- **An export without any location wiped the stored relationships** — An import whose
-  topology is empty now logs a warning and leaves the stored locations, relationships,
-  devices and functions untouched. (#125)
+  export. `groupAddress` resources are removed together with their datapoint mappings,
+  only with `IMPORT_PRUNE_ENABLED=true`. (#125)
+- **An export without any location wiped the stored relationships** — If the database
+  already holds locations, such an import is now skipped completely with a warning; the
+  last valid import, including the datapoint mappings, stays active. (#125)
+- **Rooms with the same name and without an ETS identifier overwrote each other** — The
+  name-based id gets a number when it is already taken (e.g. `BP-2_flur_2`). (#125)
 
 ### Changed
 

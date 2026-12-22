@@ -45,17 +45,22 @@ export class SemanticEngine {
             this.logger.info('Initializing semantic engine...');
 
             // Build graph from TTL
-            this.graph = await this.graphBuilder.buildFromTTL(ttlFilePath);
+            const graph = await this.graphBuilder.buildFromTTL(ttlFilePath);
+
+            // Store graph in database and map it to the state engine. A skipped graph
+            // must not touch the mappings either (IMPORT_PRUNE_ENABLED would delete them).
+            const stored = await this.resourceStore.storeGraph(graph);
+            if (stored) {
+                this.graph = graph;
+                await this.semanticMapper.mapDatapointsToStateEngine(graph);
+            }
 
             // Build lookup map once
-            this.deviceToGaMap = this._buildDeviceToGaMap(this.graph.groupAddresses);
+            const groupAddresses = stored
+                ? graph.groupAddresses
+                : await this.resourceStore.getResourcesByType('groupAddress');
+            this.deviceToGaMap = this._buildDeviceToGaMap(groupAddresses);
             this.logger.info(`Built device→GA map for ${this.deviceToGaMap.size} devices`);
-
-            // Store graph in database
-            await this.resourceStore.storeGraph(this.graph);
-
-            // Map to state engine
-            await this.semanticMapper.mapDatapointsToStateEngine(this.graph);
 
             // Backfill datapoint_mappings.device_id from the 'linkedToDevice'
             // relationships so filter[deviceId] can resolve datapoints per device.
