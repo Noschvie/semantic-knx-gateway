@@ -21,15 +21,19 @@ export class ResourceStore {
         const txn = await this.db.beginTransaction();
 
         try {
-            // The TTL import is the complete source of locations and relationships:
-            // replace the stored ones, otherwise a device moved in ETS stays in its
-            // old room and renamed or re-identified locations remain.
-            await txn.query('DELETE FROM semantic_relationships');
-            await txn.query(
-                `DELETE FROM semantic_resources
-                 WHERE type = 'location' AND NOT (id = ANY($1::text[]))`,
-                [graph.locations.map((location) => location.id)],
-            );
+            // The TTL import is the complete source of locations, devices, functions
+            // and relationships: replace the stored ones, otherwise a device moved in
+            // ETS stays in its old room and deleted or re-identified resources remain.
+            // An export without any location (no building) is treated like an empty or
+            // failed import and leaves the stored state untouched.
+            if (graph.locations.length > 0) {
+                await txn.query('DELETE FROM semantic_relationships');
+                await this.#removeMissing(txn, 'location', graph.locations);
+                await this.#removeMissing(txn, 'device', graph.devices);
+                await this.#removeMissing(txn, 'applicationFunction', graph.functions);
+            } else {
+                this.logger.warn('Graph contains no locations: skipped removing stored relationships, locations, devices and functions');
+            }
 
             // Store locations
             for (const location of graph.locations) {
@@ -67,6 +71,17 @@ export class ResourceStore {
             this.logger.error('Failed to store semantic graph:', error);
             throw error;
         }
+    }
+
+    /**
+     * Remove the stored resources of a type that are not part of the new graph
+     */
+    async #removeMissing(txn, type, resources) {
+        await txn.query(
+            `DELETE FROM semantic_resources
+             WHERE type = $1 AND NOT (id = ANY($2::text[]))`,
+            [type, resources.map((resource) => resource.id)],
+        );
     }
 
     /**

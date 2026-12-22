@@ -24,6 +24,16 @@ Unreleased
   `loc:hasApplicationFunction` of the ETS export is stored as `containsFunction`
   (location → function) and used by the route. Functions without an assignment still
   return `null`. (#122)
+- **TTL import ignored nested spaces** — Spaces inside rooms (`loc:hasSpace` /
+  `loc:hasRoom` at any depth) and rooms directly below a building that also has floors
+  are imported as locations with their devices, functions and group addresses. Cycles
+  and duplicate references are ignored. (#125)
+- **Deleted devices and functions stayed in the database** — A TTL import now also
+  removes `device` and `applicationFunction` resources that are no longer part of the
+  export. (#125)
+- **An export without any location wiped the stored relationships** — An import whose
+  topology is empty now logs a warning and leaves the stored locations, relationships,
+  devices and functions untouched. (#125)
 
 ### Changed
 

@@ -202,7 +202,7 @@ function fakeDb() {
                 relationships.clear();
             } else if (text.startsWith('DELETE FROM semantic_resources')) {
                 for (const [id, row] of resources) {
-                    if (row.type === 'location' && !params[0].includes(id)) resources.delete(id);
+                    if (row.type === params[0] && !params[1].includes(id)) resources.delete(id);
                 }
             } else if (text.startsWith('INSERT INTO semantic_resources')) {
                 resources.set(params[0], { type: params[1], resource: JSON.parse(params[2]) });
@@ -217,6 +217,7 @@ function fakeDb() {
     };
     return {
         db: { beginTransaction: async() => txn },
+        ids: type => [...resources].filter(([, r]) => r.type === type).map(([id]) => id).sort(),
         locationIds: () => [...resources].filter(([, r]) => r.type === 'location').map(([id]) => id).sort(),
         targets: (subject, predicate) => [...relationships.values()]
             .filter(([s, p]) => s === subject && p === predicate).map(([, , o]) => o).sort(),
@@ -262,5 +263,82 @@ prj:F-1 a core:ApplicationFunction; dct:title "Licht"; knx:hasFunctionPoint prj:
     assert.equal(room.gaCount, 1);
     assert.deepEqual(related(graph, 'BP-2_flur', 'containsDevice'), ['DI-1']);
     assert.deepEqual(related(graph, 'BP-2_flur', 'containsFunction'), ['F-1']);
+});
+
+// ── Nested spaces and cleanup (#125) ──────────────────────────────────────────
+
+const NESTED_TTL = `${PREFIXES}
+prj:P-1  loc:hasBuilding prj:BP-1 .
+prj:BP-1 dct:title "Haus"; loc:hasFloor prj:BP-2; loc:hasRoom prj:BP-8 .
+prj:BP-2 dct:title "EG"; loc:hasRoom prj:BP-3; loc:hasSpace prj:BP-1, prj:BP-2 .
+prj:BP-3 dct:title "Wohnen"; loc:hasSpace prj:BP-4; loc:containsEquipment prj:DI-1 .
+prj:BP-4 dct:title "Essecke"; loc:hasRoom prj:BP-3, prj:BP-5; loc:containsEquipment prj:DI-2; loc:hasApplicationFunction prj:F-1 .
+prj:BP-5 dct:title "Nische"; loc:containsEquipment prj:DI-3 .
+prj:BP-8 dct:title "Keller"; loc:containsEquipment prj:DI-4 .
+
+prj:DI-1 a core:Device; dct:title "Aktor Wohnen" .
+prj:DI-2 a core:Device; dct:title "Aktor Essecke" .
+prj:DI-3 a core:Device; dct:title "Aktor Nische" .
+prj:DI-4 a core:Device; dct:title "Aktor Keller" .
+prj:GA-1 knx:groupAddress 2561; dct:title "Essecke"; core:groups prj:DI-2 .
+prj:F-1 a core:ApplicationFunction; dct:title "Licht Essecke"; knx:hasFunctionPoint prj:GA-1 .
+`;
+
+test('spaces nested in rooms and rooms below a building with floors become locations', async() => {
+    const graph = await buildGraph(NESTED_TTL);
+    const rooms = graph.locations.filter(l => l.subtype === 'room').map(l => l.id).sort();
+    const parent = id => graph.locations.find(l => l.id === id).parentId;
+
+    // cycles (a room listing its ancestors) and floors listed as rooms are ignored
+    assert.deepEqual(rooms, ['BP-3', 'BP-4', 'BP-5', 'BP-8']);
+    assert.deepEqual(graph.locations.filter(l => l.subtype === 'floor').map(l => l.id), ['BP-2']);
+    assert.equal(parent('BP-3'), 'BP-2');
+    assert.equal(parent('BP-4'), 'BP-3');
+    assert.equal(parent('BP-5'), 'BP-4');
+    assert.equal(parent('BP-8'), 'BP-1');
+
+    assert.deepEqual(related(graph, 'BP-3', 'hasRoom'), ['BP-4']);
+    assert.deepEqual(related(graph, 'BP-4', 'hasRoom'), ['BP-5']);
+    assert.deepEqual(related(graph, 'BP-1', 'hasRoom'), ['BP-8']);
+    assert.deepEqual(related(graph, 'BP-4', 'containsDevice'), ['DI-2']);
+    assert.deepEqual(related(graph, 'BP-5', 'containsDevice'), ['DI-3']);
+    assert.deepEqual(related(graph, 'BP-8', 'containsDevice'), ['DI-4']);
+    assert.deepEqual(related(graph, 'BP-4', 'containsFunction'), ['F-1']);
+    assert.equal(graph.locations.find(l => l.id === 'BP-4').gaCount, 1);
+});
+
+test('an import without locations leaves the stored state untouched', async() => {
+    const fake = fakeDb();
+    const store = new ResourceStore(fake.db);
+    const warnings = [];
+    store.logger = { ...store.logger, warn: message => warnings.push(message), info() {}, debug() {} };
+
+    await store.storeGraph(await buildGraph(TTL));
+    await store.storeGraph(await buildGraph(`${PREFIXES}
+prj:DI-1 a core:Device; dct:title "Aktor" .
+`));
+
+    assert.deepEqual(fake.locationIds(), ['BP-1', 'BP-2', 'BP-3', 'BP-4', 'BP-5', 'BP-6', 'BP-7']);
+    assert.deepEqual(fake.ids('device'), ['DI-1', 'DI-2', 'DI-3', 'DI-4', 'DI-5']);
+    assert.deepEqual(fake.targets('BP-4', 'containsDevice'), ['DI-1']);
+    assert.equal(warnings.length, 1);
+});
+
+test('re-import removes devices and functions that are no longer exported', async() => {
+    const fake = fakeDb();
+    const store = new ResourceStore(fake.db);
+
+    await store.storeGraph(await buildGraph(TTL));
+    assert.deepEqual(fake.ids('device'), ['DI-1', 'DI-2', 'DI-3', 'DI-4', 'DI-5']);
+    assert.deepEqual(fake.ids('applicationFunction'), ['F-1', 'F-2', 'F-4']);
+
+    const changed = TTL
+        .replace('prj:DI-2 a core:Device; dct:title "Aktor Bad 2" .', '')
+        .replace('prj:BP-5 dct:title "Bad"; loc:containsEquipment prj:DI-2 .', 'prj:BP-5 dct:title "Bad" .')
+        .replace('prj:F-4 a core:ApplicationFunction; dct:title "Ohne Raum"; knx:hasFunctionPoint prj:GA-2 .', '');
+    await store.storeGraph(await buildGraph(changed));
+
+    assert.deepEqual(fake.ids('device'), ['DI-1', 'DI-3', 'DI-4', 'DI-5']);
+    assert.deepEqual(fake.ids('applicationFunction'), ['F-1', 'F-2']);
 });
 

@@ -66,19 +66,40 @@ export class GraphBuilder {
     // ── Locations from Topology Tree ─────────────────────────────────────────
 
     /**
-     * Location ids of a topology entry. The ETS identifier of the space is used
-     * when the topology carries one: names are not unique (two rooms "Bad" on one
-     * floor), identifiers are. Entries without one fall back to the name.
-     * @param {Object} building - Building entry
-     * @param {Object} [floor] - Floor entry
-     * @param {Object} [room] - Room entry
-     * @returns {{buildingId: string, floorId: (string|undefined), roomId: (string|undefined)}}
+     * Flattens the topology tree (building → floors → rooms → nested rooms, plus
+     * rooms directly below a building) into a list of locations in tree order.
+     *
+     * The ETS identifier of a space is used as id when the topology carries one:
+     * names are not unique (two rooms "Bad" on one floor), identifiers are.
+     * Entries without one fall back to the parent id plus the name.
+     * @param {Object} topology - Topology object
+     * @returns {Array<{id: string, parentId: (string|null), subtype: string, entry: Object}>}
      */
-    locationIds(building, floor, room) {
-        const buildingId = building.id ?? this.extractId(building.name);
-        const floorId = floor ? (floor.id ?? `${buildingId}_${this.extractId(floor.name)}`) : undefined;
-        const roomId = room ? (room.id ?? `${floorId}_${this.extractId(room.name)}`) : undefined;
-        return { buildingId, floorId, roomId };
+    flattenTopology(topology) {
+        const nodes = [];
+
+        const addRooms = (rooms, parentId) => {
+            for (const room of rooms ?? []) {
+                const id = room.id ?? `${parentId}_${this.extractId(room.name)}`;
+                nodes.push({ id, parentId, subtype: 'room', entry: room });
+                addRooms(room.rooms, id);
+            }
+        };
+
+        for (const building of topology.buildings) {
+            const buildingId = building.id ?? this.extractId(building.name);
+            nodes.push({ id: buildingId, parentId: null, subtype: 'building', entry: building });
+
+            for (const floor of building.floors) {
+                const floorId = floor.id ?? `${buildingId}_${this.extractId(floor.name)}`;
+                nodes.push({ id: floorId, parentId: buildingId, subtype: 'floor', entry: floor });
+                addRooms(floor.rooms, floorId);
+            }
+
+            addRooms(building.rooms, buildingId);
+        }
+
+        return nodes;
     }
 
     /**
@@ -87,50 +108,17 @@ export class GraphBuilder {
      * @returns {Array} Locations array
      */
     buildLocations(topology) {
-        const locations = [];
-
-        for (const building of topology.buildings) {
-            const { buildingId } = this.locationIds(building);
-
-            locations.push({
-                id: buildingId,
-                type: 'location',
-                subtype: 'building',
-                uri: building.uri ?? null,
-                name: building.name,
-                parentId: null,
-            });
-
-            for (const floor of building.floors) {
-                const { floorId } = this.locationIds(building, floor);
-
-                locations.push({
-                    id: floorId,
-                    type: 'location',
-                    subtype: 'floor',
-                    uri: floor.uri ?? null,
-                    name: floor.name,
-                    parentId: buildingId,
-                });
-
-                for (const room of floor.rooms) {
-                    const { roomId } = this.locationIds(building, floor, room);
-
-                    locations.push({
-                        id: roomId,
-                        type: 'location',
-                        subtype: 'room',
-                        uri: room.uri ?? null,
-                        name: room.name,
-                        parentId: floorId,
-                        deviceCount: room.devices.length,
-                        gaCount: room.groupAddresses.length,
-                    });
-                }
-            }
-        }
-
-        return locations;
+        return this.flattenTopology(topology).map(({ id, parentId, subtype, entry }) => ({
+            id,
+            type: 'location',
+            subtype,
+            uri: entry.uri ?? null,
+            name: entry.name,
+            parentId,
+            ...(subtype === 'room'
+                ? { deviceCount: entry.devices.length, gaCount: entry.groupAddresses.length }
+                : {}),
+        }));
     }
 
     // ── Devices from deviceMap ───────────────────────────────────────────────
@@ -217,22 +205,16 @@ export class GraphBuilder {
             }
         };
 
-        // Building → Floor → Room
-        for (const building of topology.buildings) {
-            const { buildingId } = this.locationIds(building);
-            addContents(buildingId, building);
-
-            for (const floor of building.floors) {
-                const { floorId } = this.locationIds(building, floor);
-                relationships.push({ subject: buildingId, predicate: 'hasFloor', object: floorId });
-                addContents(floorId, floor);
-
-                for (const room of floor.rooms) {
-                    const { roomId } = this.locationIds(building, floor, room);
-                    relationships.push({ subject: floorId, predicate: 'hasRoom', object: roomId });
-                    addContents(roomId, room);
-                }
+        // Parent → child location, and the devices and functions of each location
+        for (const { id, parentId, subtype, entry } of this.flattenTopology(topology)) {
+            if (parentId !== null) {
+                relationships.push({
+                    subject: parentId,
+                    predicate: subtype === 'floor' ? 'hasFloor' : 'hasRoom',
+                    object: id,
+                });
             }
+            addContents(id, entry);
         }
 
         // GA → Device
