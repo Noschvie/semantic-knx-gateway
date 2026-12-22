@@ -62,22 +62,36 @@ export function toLocationResource(loc) {
     };
 }
 
+const isBlank = (value) => value === undefined || value === null || value === '';
+
 /**
  * Transforms a device into a JSON:API resource.
+ * Attributes without information are omitted. `mediaType` and `state` are not part of
+ * the specification and carry the namespace of the KNX core ontology they are read from.
+ * `physAddr` is deprecated and only kept for one release; use `individualAddress`.
  */
 export function toDeviceResource(dev) {
     const uuid = stableUuid(dev.id ?? dev.uri ?? '');
+    const candidates = {
+        title:             dev.name ?? '',
+        description:       dev.description,
+        manufacturer:      dev.manufacturer,
+        orderNumber:       dev.orderNumber,
+        serialNumber:      dev.serialNumber,
+        individualAddress: dev.physAddr,
+        physAddr:          dev.physAddr,
+        lastModified:      dev.lastModified,
+        lastDownloaded:    dev.lastDownloaded,
+        'core:mediaType':  dev.mediaType,
+        'core:state':      dev.state,
+    };
+    const attributes = Object.fromEntries(
+        Object.entries(candidates).filter(([key, value]) => key === 'title' || !isBlank(value)),
+    );
     return {
         id:   uuid,
         type: 'device',
-        attributes: {
-            title:        dev.name ?? '',
-            manufacturer: dev.manufacturer ?? null,
-            serialNumber: dev.serialNumber ?? null,
-            physAddr:     dev.physAddr ?? null,
-            mediaType:    dev.mediaType ?? null,
-            state:        dev.state ?? null,
-        },
+        attributes,
         meta: { '@type': ['knx:device'], internalId: dev.id, uri: dev.uri },
         relationships: {
             datapoints: { links: { related: `/api/v1/datapoints?filter[deviceId]=${uuid}` } },

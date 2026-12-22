@@ -47,6 +47,16 @@ Unreleased
   once** with the first import after the update; only buildings without an identifier,
   and name-based spaces below them, keep their id. Clients that stored a location UUID
   must read it again. (#119)
+- **Device attributes follow the specification** — Devices return `individualAddress`,
+  `description`, `orderNumber`, `lastModified` and `lastDownloaded` (when the export
+  contains them). `physAddr` is deprecated and kept for one release; use
+  `individualAddress`. (#123)
+- **Vendor attributes of devices are namespaced** — `mediaType` and `state` are now
+  returned as `core:mediaType` and `core:state`. **Clients reading `mediaType` or
+  `state` must switch to the new names.** (#123)
+- **Empty device attributes are omitted** — Attributes without information (empty serial
+  number, manufacturer, address, …) are no longer returned as `""` or `null`. Only
+  `title` is always present. (#123)
 
 2026-12-18.2
 ------------
