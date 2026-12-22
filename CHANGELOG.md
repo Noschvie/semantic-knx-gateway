@@ -8,8 +8,26 @@ contributors and users to follow meaningful changes over time.
 Unreleased
 ----------
 
+### Added
+
+- **Missing relationship routes of the KNX IoT 3rd Party API** — `GET /devices/{id}/location`,
+  `GET /devices/{id}/datapoints`, `GET /datapoints/{id}/device`,
+  `GET /datapoints/{id}/functions` and `GET /locations/{id}/functions`. Single-item routes
+  return `data: null` when there is no assignment. (#120)
+  - `/datapoints/{id}/device` returns one device. If a group address is connected to several
+    devices, it is the primary one: the device with the lowest individual address.
+  - `/devices/{id}/datapoints` returns every connected datapoint, and can therefore return
+    more than `/datapoints?filter[deviceId]=…`, which only considers the primary device.
+- **Locations link to their functions and devices** — New relationships `locationFunctions`
+  and `locationDevices`. (#121)
+
 ### Fixed
 
+- **Links pointed to `/api/v1` or to unfiltered collections** — All `related` links of
+  devices, datapoints, functions, locations, installations and the node are now relative to
+  the API base (e.g. `/devices/{id}/datapoints`) and lead to existing routes. (#121)
+- **OpenAPI base path** — The default of the server variable `path` is `api/v2` instead of
+  `api/v1`. (#121)
 - **`GET /api/v2/locations/{id}/devices` returned no devices** — The route compared the
   location id with the room name, which never matched. It now reads the stored
   `containsDevice` relationship, so every room returns exactly its devices. Devices
@@ -40,6 +58,14 @@ Unreleased
 
 ### Changed
 
+- **Device relationships follow the specification** — `datapoints` and `location` are now
+  `deviceDatapoints` and `deviceLocation`. **Breaking:** the old names are removed without a
+  transition period, because their links pointed to `/api/v1` paths that do not exist.
+  `deviceLocation` is always present. (#121)
+- **The primary device of a group address no longer depends on the export order** — It is the
+  connected device with the lowest individual address; devices without an address come last.
+  **The result of `filter[deviceId]` and the device in the statistics can change once** with
+  the first import after the update. (#120)
 - **Location ids are the ETS identifiers** — Buildings, floors and rooms use their
   identifier from the export (e.g. `BP-6`) as id instead of a slug of the names.
   Spaces without an identifier keep a name-based id, prefixed with the id of their
