@@ -221,24 +221,47 @@ export class TTLLoader {
         return [...rooms.values()];
     }
 
-    #buildRoomEntry(dataset, room, deviceMap, floorName, buildingName) {
-        const roomEntry = {
-            ...this.#spaceIdentity(dataset, room),
-            // Distinguishes rooms without an ETS identifier (blank nodes) when counting group addresses
-            key: room.value,
-            devices: [],
-            functions: this.#spaceFunctions(dataset, room),
-            groupAddresses: [],
-        };
+    /**
+     * Builds the entries of the rooms/spaces below a floor, building or room, recursively.
+     * Every space is read once (seen), so a space listed under two parents or a
+     * cycle in a malformed export cannot duplicate or loop.
+     * @param {Object} dataset - RDF Dataset
+     * @param {Object} parent - Floor, building or room node
+     * @param {Map} deviceMap - Device map, updated with the location context
+     * @param {string} floorName - Name of the floor the spaces belong to
+     * @param {string} buildingName - Name of the building
+     * @param {Set<string>} seen - Values of the nodes read already
+     * @returns {Object[]} Room entries sorted by name
+     */
+    #buildRoomEntries(dataset, parent, deviceMap, floorName, buildingName, seen) {
+        const entries = [];
 
-        roomEntry.devices = this.#collectDevices(dataset, room, deviceMap, {
-            room: roomEntry.name,
-            roomKey: roomEntry.key,
-            floor: floorName,
-            building: buildingName,
-        });
+        for (const room of this.#childSpaces(dataset, parent)) {
+            if (seen.has(room.value)) continue;
+            seen.add(room.value);
 
-        return roomEntry;
+            const roomEntry = {
+                ...this.#spaceIdentity(dataset, room),
+                // Distinguishes rooms without an ETS identifier (blank nodes) when counting group addresses
+                key: room.value,
+                devices: [],
+                functions: this.#spaceFunctions(dataset, room),
+                groupAddresses: [],
+                rooms: [],
+            };
+
+            roomEntry.devices = this.#collectDevices(dataset, room, deviceMap, {
+                room: roomEntry.name,
+                roomKey: roomEntry.key,
+                floor: floorName,
+                building: buildingName,
+            });
+            roomEntry.rooms = this.#buildRoomEntries(dataset, room, deviceMap, floorName, buildingName, seen);
+
+            entries.push(roomEntry);
+        }
+
+        return entries.sort((a, b) => a.name.localeCompare(b.name));
     }
 
     // Load Dataset
@@ -336,6 +359,7 @@ export class TTLLoader {
                 devices: [],
                 functions: this.#spaceFunctions(dataset, building),
                 floors: [],
+                rooms: [],
             };
 
             // Devices assigned directly to the building. Floors and rooms below
@@ -347,8 +371,13 @@ export class TTLLoader {
             // Try to get floors first
             const floorQuads = [...dataset.match(building, LOC.hasFloor)];
 
+            // Floors and the building itself are never read as rooms, whatever
+            // hasRoom/hasSpace lists below them
+            const seen = new Set([building.value, ...floorQuads.map((q) => q.object.value)]);
+            const spacesBefore = seen.size;
+
             if (floorQuads.length > 0) {
-                // Structure: Building → hasFloor → Floor → hasRoom
+                // Structure: Building → hasFloor → Floor → hasRoom → (nested spaces)
                 for (const fQuad of floorQuads) {
                     floorCount++;
                     const floor = fQuad.object;
@@ -364,43 +393,32 @@ export class TTLLoader {
                         building: buildingEntry.name,
                     });
 
-                    const rooms = this.#childSpaces(dataset, floor);
+                    floorEntry.rooms = this.#buildRoomEntries(
+                        dataset, floor, deviceMap, floorEntry.name, buildingEntry.name, seen,
+                    );
+                    this.logger.debug(`Floor "${floorEntry.name}": found ${floorEntry.rooms.length} rooms`);
 
-                    this.logger.debug(`Floor "${floorEntry.name}": found ${rooms.length} rooms`);
-
-                    for (const room of rooms) {
-                        roomCount++;
-                        floorEntry.rooms.push(
-                            this.#buildRoomEntry(dataset, room, deviceMap, floorEntry.name, buildingEntry.name),
-                        );
-                    }
-
-                    floorEntry.rooms.sort((a, b) => a.name.localeCompare(b.name));
                     buildingEntry.floors.push(floorEntry);
                 }
+
+                // Rooms directly below a building that also has floors
+                buildingEntry.rooms = this.#buildRoomEntries(
+                    dataset, building, deviceMap, undefined, buildingEntry.name, seen,
+                );
             } else {
                 // Fallback: Structure without floors (Building → hasRoom/hasSpace directly)
-                const rooms = this.#childSpaces(dataset, building);
+                const rooms = this.#buildRoomEntries(dataset, building, deviceMap, 'Ground', buildingEntry.name, seen);
 
                 this.logger.debug(`Building "${buildingEntry.name}": found ${rooms.length} rooms (no floor hierarchy)`);
 
                 if (rooms.length > 0) {
                     // Create a default floor for rooms without floor hierarchy
-                    const defaultFloor = { name: 'Ground', devices: [], functions: [], rooms: [] };
                     floorCount++;
-
-                    for (const room of rooms) {
-                        roomCount++;
-                        defaultFloor.rooms.push(
-                            this.#buildRoomEntry(dataset, room, deviceMap, defaultFloor.name, buildingEntry.name),
-                        );
-                    }
-
-                    defaultFloor.rooms.sort((a, b) => a.name.localeCompare(b.name));
-                    buildingEntry.floors.push(defaultFloor);
+                    buildingEntry.floors.push({ name: 'Ground', devices: [], functions: [], rooms });
                 }
             }
 
+            roomCount += seen.size - spacesBefore;
             topology.buildings.push(buildingEntry);
         }
 
@@ -504,11 +522,17 @@ export class TTLLoader {
             }
         }
 
+        const assignGroupAddresses = (rooms) => {
+            for (const r of rooms) {
+                r.groupAddresses = roomGAMap.get(r.key) ?? [];
+                assignGroupAddresses(r.rooms);
+            }
+        };
+
         for (const b of topology.buildings) {
+            assignGroupAddresses(b.rooms);
             for (const f of b.floors) {
-                for (const r of f.rooms) {
-                    r.groupAddresses = roomGAMap.get(r.key) ?? [];
-                }
+                assignGroupAddresses(f.rooms);
             }
         }
 

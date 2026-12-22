@@ -301,7 +301,9 @@ Indexes on `(subject, predicate)` and `(object, predicate)`.
 
 Known predicates include `hasFloor`, `hasRoom`, `containsDevice` (location → device, for buildings, floors and rooms), `containsFunction` (location → application function, from `loc:hasApplicationFunction`), `hasGroupAddress`, `hasDatapoint`, and `linkedToDevice`. The full set of predicates is determined by the KNX TTL export content and the Graph Builder's mapping logic.
 
-Every TTL import replaces the whole table inside its transaction, and removes `location` resources that are no longer part of the export. Location ids are the ETS identifiers of the spaces (e.g. `BP-6`); they fall back to name-based slugs only when the export carries no identifier.
+Every TTL import replaces the whole table inside its transaction, and removes `location`, `device` and `applicationFunction` resources that are no longer part of the export (`groupAddress` resources and datapoint mappings only with `IMPORT_PRUNE_ENABLED=true`). An export without any location is skipped completely when the database already holds locations: a warning is logged, and resources, relationships and mappings stay as they are. Without stored locations it is imported, so projects without a building structure work. Location ids are the ETS identifiers of the spaces (e.g. `BP-6`); they fall back to name-based slugs only when the export carries no identifier, with a number appended when the slug is already taken (`BP-2_flur_2`).
+
+Spaces nested via `loc:hasRoom` / `loc:hasSpace` at any depth (room in a room) and rooms directly below a building that also has floors are locations as well. Their `parentId` is the surrounding space and the parent links to them with `hasRoom`; devices and functions are assigned to every space that lists them in the export (normally exactly one). Spaces already seen in the same building (cycles, a floor listed as room) are ignored.
 
 ---
 

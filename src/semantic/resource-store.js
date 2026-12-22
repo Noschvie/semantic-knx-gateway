@@ -12,24 +12,39 @@ export class ResourceStore {
     }
 
     /**
-     * Store semantic graph in a database
+     * Store semantic graph in a database.
+     *
+     * A graph without any location (no building) is skipped completely when the
+     * database already holds locations: it is most likely an incomplete export and
+     * must not change the last valid import. Without stored locations it is imported,
+     * so projects without a building structure keep working.
+     * @param {Object} graph - Semantic graph
+     * @returns {Promise<boolean>} false when the graph was skipped
      */
     async storeGraph(graph) {
+        if (graph.locations.length === 0 && await this.#hasStoredLocations()) {
+            this.logger.warn(
+                'TTL import skipped: the export contains no locations, but the database does. ' +
+                'The last valid import stays active - check the building structure of the ETS export',
+            );
+            return false;
+        }
+
         this.logger.info('Storing semantic graph in database...');
 
         // Begin a transaction and return a transaction context
         const txn = await this.db.beginTransaction();
 
         try {
-            // The TTL import is the complete source of locations and relationships:
-            // replace the stored ones, otherwise a device moved in ETS stays in its
-            // old room and renamed or re-identified locations remain.
+            // The TTL import is the complete source of locations, devices, functions
+            // and relationships: replace the stored ones, otherwise a device moved in
+            // ETS stays in its old room and deleted or re-identified resources remain.
             await txn.query('DELETE FROM semantic_relationships');
-            await txn.query(
-                `DELETE FROM semantic_resources
-                 WHERE type = 'location' AND NOT (id = ANY($1::text[]))`,
-                [graph.locations.map((location) => location.id)],
-            );
+            await this.#removeMissing(txn, 'location', graph.locations.map(l => l.id));
+            await this.#removeMissing(txn, 'device', graph.devices.map(d => d.id));
+            await this.#removeMissing(txn, 'applicationFunction', graph.functions.map(f => f.id));
+            // Group addresses are removed together with their datapoint mappings, see
+            // SemanticMapper.pruneOrphanedMappings
 
             // Store locations
             for (const location of graph.locations) {
@@ -62,11 +77,39 @@ export class ResourceStore {
             await txn.commit();
 
             this.logger.info('✅ Semantic graph stored successfully');
+            return true;
         } catch (error) {
             await txn.rollback();
             this.logger.error('Failed to store semantic graph:', error);
             throw error;
         }
+    }
+
+    async #hasStoredLocations() {
+        const result = await this.db.query(
+            'SELECT 1 FROM semantic_resources WHERE type = $1 LIMIT 1',
+            ['location'],
+        );
+        return result.rows.length > 0;
+    }
+
+    /**
+     * Remove the group address resources whose id is not listed
+     * @param {string[]} activeIds - Ids of the exported group addresses
+     */
+    async removeMissingGroupAddresses(activeIds) {
+        await this.#removeMissing(this.db, 'groupAddress', activeIds);
+    }
+
+    /**
+     * Remove the stored resources of a type whose id is not listed
+     */
+    async #removeMissing(client, type, activeIds) {
+        await client.query(
+            `DELETE FROM semantic_resources
+             WHERE type = $1 AND NOT (id = ANY($2::text[]))`,
+            [type, activeIds],
+        );
     }
 
     /**
