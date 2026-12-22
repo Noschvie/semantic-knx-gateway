@@ -7,7 +7,7 @@
 import { Router } from 'express';
 import { bearer } from '../middleware/oauth-bearer.js';
 import { stableUuid, paginate } from './helpers/knx-iot-uuid.js';
-import { toFunctionResource } from './helpers/knx-iot-transform.js';
+import { toFunctionResource, toLocationResource } from './helpers/knx-iot-transform.js';
 import { parseFilters, applyAllFilters } from './helpers/knx-iot-filters.js';
 
 const KNX_SCHEMA_LINK = 'https://schema.knx.org/2020/api';
@@ -105,8 +105,9 @@ export function functionsRouter(semanticEngine) {
             if (!fn) {
                 return res.status(404).json(knxError(404, 'Not Found', `Function ${id} not found`));
             }
-            // ETS functions currently have no location mapping
-            res.json({ data: null });
+            // Spec: data MAY be null - the function is not assigned to a location
+            const location = await semanticEngine.getFunctionLocation(fn.id);
+            res.json({ data: location ? toLocationResource(location) : null });
         } catch (error) {
             res.status(500).json(knxError(500, 'Internal Server Error', error.message));
         }

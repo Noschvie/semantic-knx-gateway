@@ -66,6 +66,22 @@ export class GraphBuilder {
     // ── Locations from Topology Tree ─────────────────────────────────────────
 
     /**
+     * Location ids of a topology entry. The ETS identifier of the space is used
+     * when the topology carries one: names are not unique (two rooms "Bad" on one
+     * floor), identifiers are. Entries without one fall back to the name.
+     * @param {Object} building - Building entry
+     * @param {Object} [floor] - Floor entry
+     * @param {Object} [room] - Room entry
+     * @returns {{buildingId: string, floorId: (string|undefined), roomId: (string|undefined)}}
+     */
+    locationIds(building, floor, room) {
+        const buildingId = building.id ?? this.extractId(building.name);
+        const floorId = floor ? (floor.id ?? `${buildingId}_${this.extractId(floor.name)}`) : undefined;
+        const roomId = room ? (room.id ?? `${floorId}_${this.extractId(room.name)}`) : undefined;
+        return { buildingId, floorId, roomId };
+    }
+
+    /**
      * Builds a flat locations list from topology tree.
      * @param {Object} topology - Topology object
      * @returns {Array} Locations array
@@ -74,8 +90,10 @@ export class GraphBuilder {
         const locations = [];
 
         for (const building of topology.buildings) {
+            const { buildingId } = this.locationIds(building);
+
             locations.push({
-                id: this.extractId(building.name),
+                id: buildingId,
                 type: 'location',
                 subtype: 'building',
                 uri: building.uri ?? null,
@@ -84,7 +102,7 @@ export class GraphBuilder {
             });
 
             for (const floor of building.floors) {
-                const floorId = `${this.extractId(building.name)}_${this.extractId(floor.name)}`;
+                const { floorId } = this.locationIds(building, floor);
 
                 locations.push({
                     id: floorId,
@@ -92,11 +110,11 @@ export class GraphBuilder {
                     subtype: 'floor',
                     uri: floor.uri ?? null,
                     name: floor.name,
-                    parentId: this.extractId(building.name),
+                    parentId: buildingId,
                 });
 
                 for (const room of floor.rooms) {
-                    const roomId = `${floorId}_${this.extractId(room.name)}`;
+                    const { roomId } = this.locationIds(building, floor, room);
 
                     locations.push({
                         id: roomId,
@@ -176,30 +194,43 @@ export class GraphBuilder {
     // ── Relationships ─────────────────────────────────────────────────────────
 
     /**
-     * Builds a relationship list from topology and group addresses.
+     * Builds a relationship list from topology, group addresses and functions.
      * @param {Object} topology - Topology object
      * @param {Array} groupAddresses - Group addresses
+     * @param {Array} applicationFunctions - Application functions
      * @returns {Array} Relationships array
      */
     buildRelationships(topology, groupAddresses, applicationFunctions) {
         const relationships = [];
+        const knownFunctions = new Set(applicationFunctions.map((fn) => fn.uri));
+
+        // Location → Device / Function (building, floor and room alike)
+        const addContents = (locationId, space) => {
+            for (const device of space.devices ?? []) {
+                relationships.push({ subject: locationId, predicate: 'containsDevice', object: device.uri });
+            }
+            // Functions without function points are not part of the graph
+            for (const fnId of space.functions ?? []) {
+                if (knownFunctions.has(fnId)) {
+                    relationships.push({ subject: locationId, predicate: 'containsFunction', object: fnId });
+                }
+            }
+        };
 
         // Building → Floor → Room
         for (const building of topology.buildings) {
-            const buildingId = this.extractId(building.name);
+            const { buildingId } = this.locationIds(building);
+            addContents(buildingId, building);
 
             for (const floor of building.floors) {
-                const floorId = `${buildingId}_${this.extractId(floor.name)}`;
+                const { floorId } = this.locationIds(building, floor);
                 relationships.push({ subject: buildingId, predicate: 'hasFloor', object: floorId });
+                addContents(floorId, floor);
 
                 for (const room of floor.rooms) {
-                    const roomId = `${floorId}_${this.extractId(room.name)}`;
+                    const { roomId } = this.locationIds(building, floor, room);
                     relationships.push({ subject: floorId, predicate: 'hasRoom', object: roomId });
-
-                    // Room → Device
-                    for (const device of room.devices) {
-                        relationships.push({ subject: roomId, predicate: 'containsDevice', object: device.uri });
-                    }
+                    addContents(roomId, room);
                 }
             }
         }

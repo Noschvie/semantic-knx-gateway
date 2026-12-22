@@ -173,10 +173,8 @@ export function locationsRouter(semanticEngine) {
                 return res.status(404).json(knxError(404, 'Not Found', `Location ${req.params.id} not found`));
             }
 
-            const allDevices     = await semanticEngine.getAllDevices();
-            const locationId     = loc.id ?? loc.uri;
-            const locationDevices = allDevices.filter(d => d.locationId === locationId || d.room === locationId);
-            const resources      = locationDevices.map(toDeviceResource);
+            const locationDevices = await semanticEngine.getLocationDevices(loc.id);
+            const resources       = locationDevices.map(toDeviceResource);
 
             const filters           = parseFilters(req.query);
             const filteredResources = applyAllFilters(resources, filters);
