@@ -17,7 +17,7 @@ function knxError(status, title, detail) {
 export function nodeRouter(stateEngine) {
     const router = Router();
 
-    // ── GET /api/v1/node ──────────────────────────────────────────────────────
+    // ── GET /api/v2/node ──────────────────────────────────────────────────────
     // Spec §/node: type = "service", no pagination
     router.get('/', bearer('read'), async(req, res) => {
         try {
@@ -69,7 +69,7 @@ export function nodeRouter(stateEngine) {
                     },
                     relationships: {
                         nodeSubscriptions: {
-                            links: { related: '/api/v1/subscriptions' },
+                            links: { related: '/subscriptions' },
                         },
                     },
                 },
