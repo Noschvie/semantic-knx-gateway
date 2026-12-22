@@ -136,7 +136,9 @@ export class TTLLoader {
             physAddr: hexAddr ? this.#normalizePhysAddress(hexAddr) : null,
             serial: [...dataset.match(device, CORE.serialNumber)][0]?.object?.value ?? '',
             state: [...dataset.match(device, CORE.state)][0]?.object?.value ?? '',
-            lastDl: [...dataset.match(device, CORE.lastDownloaded)][0]?.object?.value ?? '',
+            lastDownloaded: [...dataset.match(device, CORE.lastDownloaded)][0]?.object?.value ?? '',
+            lastModified: [...dataset.match(device, CORE.lastModified)][0]?.object?.value
+                ?? [...dataset.match(device, DC.modified)][0]?.object?.value ?? '',
             manufacturer,
             orderNumber,
             mediaType,
