@@ -407,6 +407,37 @@ test('pruning removes group addresses only after their mappings', async() => {
     assert.deepEqual(await run({ rows: orphan, failing: true }), ['current_state']);
 });
 
+test('group addresses are only pruned with IMPORT_PRUNE_ENABLED=true', async t => {
+    const previous = process.env.IMPORT_PRUNE_ENABLED;
+    t.after(() => {
+        if (previous === undefined) delete process.env.IMPORT_PRUNE_ENABLED;
+        else process.env.IMPORT_PRUNE_ENABLED = previous;
+    });
+    const graph = await buildGraph(TTL);
+    const prunedTables = async() => {
+        const tables = [];
+        const query = async sql => {
+            const text = sql.replace(/\s+/g, ' ').trim();
+            if (text.startsWith('DELETE FROM')) tables.push(text.split(' ')[2]);
+            return { rows: [{ datapoint_id: 'GA-9', ga: '1/2/9', name: 'Alt' }], rowCount: 1 };
+        };
+        const mapper = new SemanticMapper(new ResourceStore({ query }), {
+            db: { query },
+            dptHistory: { detectDptConflicts: async() => [] },
+            registerDatapoint: async() => {},
+        });
+        await mapper.mapDatapointsToStateEngine(graph);
+        return tables;
+    };
+
+    delete process.env.IMPORT_PRUNE_ENABLED;
+    assert.deepEqual(await prunedTables(), []);
+    process.env.IMPORT_PRUNE_ENABLED = 'false';
+    assert.deepEqual(await prunedTables(), []);
+    process.env.IMPORT_PRUNE_ENABLED = 'true';
+    assert.deepEqual(await prunedTables(), ['current_state', 'datapoint_mappings', 'semantic_resources']);
+});
+
 test('re-import removes devices and functions that are no longer exported', async() => {
     const fake = fakeDb();
     const store = new ResourceStore(fake.db);
