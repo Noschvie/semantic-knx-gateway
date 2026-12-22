@@ -124,6 +124,20 @@ export class SemanticEngine {
     }
 
     /**
+     * Get the devices a location contains (building, floor or room)
+     */
+    async getLocationDevices(locationId) {
+        return await this.resourceStore.getRelatedResources(locationId, 'containsDevice', 'device');
+    }
+
+    /**
+     * Get the location an application function is assigned to, or null
+     */
+    async getFunctionLocation(functionId) {
+        return await this.resourceStore.getRelatedSubject(functionId, 'containsFunction', 'location');
+    }
+
+    /**
      * Get a device with all its datapoints
      */
     async getDeviceDetails(deviceId) {

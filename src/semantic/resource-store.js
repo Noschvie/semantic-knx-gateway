@@ -21,6 +21,16 @@ export class ResourceStore {
         const txn = await this.db.beginTransaction();
 
         try {
+            // The TTL import is the complete source of locations and relationships:
+            // replace the stored ones, otherwise a device moved in ETS stays in its
+            // old room and renamed or re-identified locations remain.
+            await txn.query('DELETE FROM semantic_relationships');
+            await txn.query(
+                `DELETE FROM semantic_resources
+                 WHERE type = 'location' AND NOT (id = ANY($1::text[]))`,
+                [graph.locations.map((location) => location.id)],
+            );
+
             // Store locations
             for (const location of graph.locations) {
                 await this.#storeResource(txn, location);
@@ -132,6 +142,49 @@ export class ResourceStore {
         );
 
         return result.rows.map(row => this.parseResource(row));
+    }
+
+    /**
+     * Get the resources a subject points to via a predicate
+     * (e.g. the devices of a location: predicate 'containsDevice').
+     * @param {string} subject - Subject resource id
+     * @param {string} predicate - Relationship predicate
+     * @param {string} type - Type of the related resources
+     * @returns {Promise<object[]>} Related resources, ordered by id
+     */
+    async getRelatedResources(subject, predicate, type) {
+        const result = await this.db.query(
+            `SELECT sr.resource
+             FROM semantic_relationships rel
+             JOIN semantic_resources sr ON sr.id = rel.object
+             WHERE rel.subject = $1 AND rel.predicate = $2 AND sr.type = $3
+             ORDER BY sr.id`,
+            [subject, predicate, type],
+        );
+
+        return result.rows.map(row => this.parseResource(row));
+    }
+
+    /**
+     * Get the resource that points to an object via a predicate
+     * (e.g. the location of a function: predicate 'containsFunction').
+     * @param {string} object - Object resource id
+     * @param {string} predicate - Relationship predicate
+     * @param {string} type - Type of the related resource
+     * @returns {Promise<object|null>} First related resource or null
+     */
+    async getRelatedSubject(object, predicate, type) {
+        const result = await this.db.query(
+            `SELECT sr.resource
+             FROM semantic_relationships rel
+             JOIN semantic_resources sr ON sr.id = rel.subject
+             WHERE rel.object = $1 AND rel.predicate = $2 AND sr.type = $3
+             ORDER BY sr.id
+             LIMIT 1`,
+            [object, predicate, type],
+        );
+
+        return result.rows.length > 0 ? this.parseResource(result.rows[0]) : null;
     }
 
     /**
