@@ -198,3 +198,25 @@ test('unknown ids answer 404', async() => {
         }
     });
 });
+
+test('relationships carry the specified names and every link leads to a route', async() => {
+    const expected = {
+        devices: ['deviceDatapoints', 'deviceLocation'],
+        datapoints: ['datapointDevice', 'datapointFunctions'],
+        locations: ['childLocations', 'locationDevices', 'locationFunctions', 'parentLocation'],
+        functions: ['functionDatapoints', 'functionLocation'],
+    };
+    await withApi(async get => {
+        for (const [collection, names] of Object.entries(expected)) {
+            const { json } = await get(`/${collection}`);
+            assert.ok(json.data.length > 0, collection);
+            for (const { id, relationships } of json.data) {
+                assert.deepEqual(Object.keys(relationships).sort(), names);
+                for (const { links } of Object.values(relationships)) {
+                    assert.ok(links.related.startsWith(`/${collection}/${id}/`), links.related);
+                    assert.equal((await get(links.related)).status, 200, links.related);
+                }
+            }
+        }
+    });
+});

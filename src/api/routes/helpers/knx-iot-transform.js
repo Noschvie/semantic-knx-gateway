@@ -97,8 +97,8 @@ export function toDeviceResource(dev) {
         attributes,
         meta: { '@type': ['knx:device'], internalId: dev.id, uri: dev.uri },
         relationships: {
-            datapoints: { links: { related: `/devices/${uuid}/datapoints` } },
-            location:   { links: { related: `/devices/${uuid}/location` } },
+            deviceLocation:   { links: { related: `/devices/${uuid}/location` } },
+            deviceDatapoints: { links: { related: `/devices/${uuid}/datapoints` } },
         },
     };
 }
