@@ -52,7 +52,6 @@ test('a device returns the specified attributes and namespaced vendor attributes
         orderNumber: 'ACT-4',
         serialNumber: 'AB12',
         individualAddress: '1.1.5',
-        physAddr: '1.1.5',
         lastModified: '2026-11-30T09:00:00Z',
         lastDownloaded: '2026-12-01T10:00:00Z',
         'core:mediaType': 'TP',

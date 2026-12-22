@@ -75,8 +75,8 @@ Unreleased
   must read it again. (#119)
 - **Device attributes follow the specification** — Devices return `individualAddress`,
   `description`, `orderNumber`, `lastModified` and `lastDownloaded` (when the export
-  contains them). `physAddr` is deprecated and kept for one release; use
-  `individualAddress`. (#123)
+  contains them). **Breaking:** `physAddr` is replaced by `individualAddress` and no
+  longer returned. (#123)
 - **Vendor attributes of devices are namespaced** — `mediaType` and `state` are now
   returned as `core:mediaType` and `core:state`. **Clients reading `mediaType` or
   `state` must switch to the new names.** (#123)
