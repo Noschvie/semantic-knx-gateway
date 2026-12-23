@@ -72,6 +72,14 @@ Unreleased
 
 ### Changed
 
+- **WebSocket scopes are checked per action** — `/messaging/ws` accepts a token with `read`,
+  `write` or `manage`. `subscribe` and `read` need `read` or `manage`, `write` needs `write`.
+  A read-only client no longer needs a token that can write to the bus. **Breaking:** a token
+  with only `manage` can no longer write over the WebSocket; request `manage write`. (#138)
+- **WebSocket connections end with the access token** — The server closes the connection with
+  the code `4401` when the token expires. Until now an open connection could still write
+  afterwards. **Breaking:** clients must connect and subscribe again with a new token, by
+  default every 24 minutes (`OAUTH_ACCESS_TTL`). (#138)
 - **HTTP callbacks send the datapoint UUID** — `id` and `links.self` contain the public UUID,
   as in `GET /datapoints` and the subscription request, instead of the internal id.
   **Breaking:** receivers that match on the internal id must read it from

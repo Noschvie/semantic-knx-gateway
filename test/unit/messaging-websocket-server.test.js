@@ -20,7 +20,9 @@ const LIGHT = stableUuid('GA-1');
 const SENSOR = stableUuid('GA-2');
 const PROTOCOL = 'gw.knx.org';
 
-const bearer = (scope) => ({ Authorization: `Bearer ${tokenStore.createAccessToken(scope, 'test-client').token}` });
+const bearer = (scope, ttl) => ({
+    Authorization: `Bearer ${tokenStore.createAccessToken(scope, 'test-client', ttl).token}`,
+});
 
 /** Starts the WebSocket API with an in-memory state engine; stopped after the test. */
 async function startApi(t, { tunnelManager } = {}) {
@@ -76,8 +78,8 @@ function upgradeStatus(port, { path = '/messaging/ws', headers = {} } = {}) {
 }
 
 /** Opens a client with a message queue, so no message is missed between two reads. */
-async function connect(t, port) {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/messaging/ws`, PROTOCOL, { headers: bearer('manage') });
+async function connect(t, port, { scope = 'read write', ttl } = {}) {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/messaging/ws`, PROTOCOL, { headers: bearer(scope, ttl) });
     t.after(() => ws.terminate());
     const queue = [];
     const waiting = [];
@@ -109,9 +111,11 @@ function assertError(msg, status) {
 
 // ── Upgrade ──────────────────────────────────────────────────────────────────
 
-test('upgrade succeeds with a manage token and the gw.knx.org subprotocol', async(t) => {
+test('upgrade succeeds with any of the scopes read, write and manage', async(t) => {
     const { port } = await startApi(t);
-    assert.equal(await upgradeStatus(port, { headers: bearer('read manage') }), 101);
+    for (const scope of ['read', 'write', 'manage', 'read write manage']) {
+        assert.equal(await upgradeStatus(port, { headers: bearer(scope) }), 101, scope);
+    }
 });
 
 test('upgrade on another path returns 404', async(t) => {
@@ -138,9 +142,96 @@ test('upgrade without a valid token returns 401', async(t) => {
     assert.equal(await upgradeStatus(port, { headers: { Authorization: 'Bearer unknown' } }), 401);
 });
 
-test('upgrade without the manage scope returns 403', async(t) => {
+test('upgrade without any of the scopes read, write and manage returns 403', async(t) => {
     const { port } = await startApi(t);
-    assert.equal(await upgradeStatus(port, { headers: bearer('read write') }), 403);
+    for (const scope of ['', 'delete:database', 'acme:read']) {
+        assert.equal(await upgradeStatus(port, { headers: bearer(scope) }), 403, scope);
+    }
+});
+
+// ── Scopes per action (#138) ─────────────────────────────────────────────────
+
+for (const { scope, allowed } of [
+    { scope: 'read', allowed: ['subscribe', 'read'] },
+    { scope: 'manage', allowed: ['subscribe', 'read'] },
+    { scope: 'write', allowed: ['write'] },
+    { scope: 'read write', allowed: ['subscribe', 'read', 'write'] },
+]) {
+    test(`scope "${scope}" allows ${allowed.join(', ')}`, async(t) => {
+        const { port, bus, writes } = await startApi(t);
+        const { ws, ask } = await connect(t, port, { scope });
+        const requests = {
+            subscribe: { items: [{ id: LIGHT, type: 'datapoint' }] },
+            read: { id: LIGHT },
+            write: { id: LIGHT, value: '1' },
+        };
+        for (const [action, fields] of Object.entries(requests)) {
+            const res = await ask({ action, ...fields });
+            if (allowed.includes(action)) assert.notEqual(res.type, 'error', action);
+            else assertError(res, '403');
+        }
+        assert.equal(bus.listenerCount('datapoint:GA-1'), allowed.includes('subscribe') ? 1 : 0);
+        assert.equal(writes.length, allowed.includes('write') ? 1 : 0);
+        assert.equal(ws.readyState, WebSocket.OPEN);
+    });
+}
+
+test('a rejected write names the missing scope', async(t) => {
+    const { port } = await startApi(t);
+    const { ask } = await connect(t, port, { scope: 'read' });
+    assert.deepEqual(await ask({ action: 'write', id: LIGHT, value: '1' }), {
+        type: 'error',
+        errors: [{ status: '403', detail: 'Required scope missing: write' }],
+    });
+});
+
+test('a read-only client receives updates', async(t) => {
+    const { port, bus } = await startApi(t);
+    const { ask, next } = await connect(t, port, { scope: 'read' });
+    await ask({ action: 'subscribe', items: [{ id: LIGHT, type: 'datapoint' }] });
+    bus.emit('datapoint:GA-1', { datapointId: 'GA-1', ga: '1/1/1', dpt: '1.001', value: false, timestamp: TIMESTAMP });
+    assert.equal((await next()).type, 'update');
+});
+
+test('OAUTH_DISABLED allows every action', async(t) => {
+    process.env.OAUTH_DISABLED = 'true';
+    t.after(() => { delete process.env.OAUTH_DISABLED; });
+    const { port, writes } = await startApi(t);
+    const { ask } = await connect(t, port);
+    assert.equal((await ask({ action: 'read', id: LIGHT })).type, 'readResult');
+    assert.equal((await ask({ action: 'write', id: LIGHT, value: '1' })).type, 'writeResult');
+    assert.equal(writes.length, 1);
+});
+
+// ── Token expiry (#138) ──────────────────────────────────────────────────────
+
+test('the connection is closed with 4401 when the token expires', async(t) => {
+    const { api, port, writes } = await startApi(t);
+    const { ws } = await connect(t, port, { ttl: 1 });
+    const [serverSocket] = api.wsClients;
+    const removed = new Promise(resolve => serverSocket.once('close', resolve));
+
+    // A message that is already on its way when the server closes must have no effect
+    const closeServerSocket = serverSocket.close.bind(serverSocket);
+    serverSocket.close = (...args) => {
+        closeServerSocket(...args);
+        serverSocket.emit('message', Buffer.from(JSON.stringify({ action: 'write', id: LIGHT, value: '1' })));
+    };
+
+    const [code, reason] = await new Promise(resolve => ws.once('close', (...args) => resolve(args)));
+    assert.equal(code, 4401);
+    assert.equal(reason.toString(), 'Access token expired');
+    await removed;
+    assert.deepEqual(writes, []);
+    assert.equal(api.getActiveSubscriptionCount(), 0);
+});
+
+test('a token lifetime beyond the setTimeout limit does not close the connection', async(t) => {
+    const { port } = await startApi(t);
+    const { ws, ask } = await connect(t, port, { ttl: 60 * 24 * 3600 });
+    await new Promise(resolve => setTimeout(resolve, 50));
+    assert.equal(ws.readyState, WebSocket.OPEN);
+    assert.equal((await ask({ action: 'read', id: LIGHT })).type, 'readResult');
 });
 
 // ── Messages ─────────────────────────────────────────────────────────────────
@@ -150,7 +241,7 @@ test('welcome message names the protocol and the client', async(t) => {
     const { welcome } = await connect(t, port);
     assert.deepEqual(welcome, {
         type: 'welcome',
-        data: { protocol: PROTOCOL, path: '/messaging/ws', clientId: 'test-client', scope: 'manage' },
+        data: { protocol: PROTOCOL, path: '/messaging/ws', clientId: 'test-client', scope: 'read write' },
     });
 });
 
