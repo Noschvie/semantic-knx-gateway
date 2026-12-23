@@ -10,6 +10,33 @@ import { parseScopes } from './helpers/oauth-scopes.js';
 import { stableUuid } from './helpers/knx-iot-uuid.js';
 import { decodeValueForKnx, toSpecValue } from './helpers/knx-iot-dpt.js';
 
+/**
+ * Scopes of which one is required per action. The scopes are independent: none
+ * includes another one (KNX IoT spec). `manage` is accepted for the read-only
+ * actions, but does not allow writing, as in PUT /datapoints/values.
+ */
+const ACTION_SCOPES = {
+    subscribe: ['read', 'manage'],
+    read: ['read', 'manage'],
+    write: ['write'],
+};
+
+const UPGRADE_SCOPES = [...new Set(Object.values(ACTION_SCOPES).flat())];
+
+// Application-specific close code (4000-4999 per RFC 6455)
+const CLOSE_TOKEN_EXPIRED = 4401;
+
+// Longer delays overflow setTimeout() and would fire immediately
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+
+/** Returns null if one of the accepted scopes is granted, otherwise the error detail. */
+function missingScopeDetail(scope, accepted) {
+    const granted = parseScopes(scope);
+    return accepted.some(s => granted.includes(s))
+        ? null
+        : `Required scope missing: ${accepted.join(' or ')}`;
+}
+
 export class MessagingWebSocketServer {
     constructor(stateEngine, tunnelManager) {
         this.logger = createLogger('MessagingWebSocket');
@@ -50,7 +77,7 @@ export class MessagingWebSocketServer {
 
     authenticateWebSocketUpgrade(req) {
         if (process.env.OAUTH_DISABLED === 'true') {
-            return { ok: true, oauth: { clientId: 'oauth-disabled', scope: 'manage' } };
+            return { ok: true, oauth: { clientId: 'oauth-disabled', scope: 'read write manage' } };
         }
 
         const authHeader = req.headers.authorization ?? '';
@@ -64,12 +91,15 @@ export class MessagingWebSocketServer {
             return { ok: false, status: 401, detail: 'Token is invalid or has expired' };
         }
 
-        const granted = new Set(parseScopes(entry.scope));
-        if (!granted.has('manage')) {
-            return { ok: false, status: 403, detail: 'Required scope missing: manage' };
+        const detail = missingScopeDetail(entry.scope, UPGRADE_SCOPES);
+        if (detail) {
+            return { ok: false, status: 403, detail };
         }
 
-        return { ok: true, oauth: { clientId: entry.clientId, scope: entry.scope } };
+        return {
+            ok: true,
+            oauth: { clientId: entry.clientId, scope: entry.scope, expiresAt: entry.expiresAt },
+        };
     }
 
     rejectUpgrade(socket, statusCode, detail) {
@@ -153,6 +183,17 @@ export class MessagingWebSocketServer {
 
     async onMessage(ws, msg, subscriptions, context) {
         const action = msg?.action;
+
+        if (Object.hasOwn(ACTION_SCOPES, action)) {
+            const detail = missingScopeDetail(context?.oauth?.scope, ACTION_SCOPES[action]);
+            if (detail) {
+                this.sendWsMessage(ws, {
+                    type: 'error',
+                    errors: [{ status: '403', detail }],
+                });
+                return;
+            }
+        }
 
         if (action === 'subscribe') {
             const items = Array.isArray(msg.items) ? msg.items : [];
@@ -361,6 +402,30 @@ export class MessagingWebSocketServer {
         });
     }
 
+    /**
+     * Closes the connection when its access token expires. The token is only checked
+     * at the upgrade, so an open connection must not outlive it.
+     * @returns {function(): void} cancels the timer
+     */
+    closeAtTokenExpiry(ws, oauth) {
+        if (oauth?.expiresAt === undefined) return () => {};
+
+        // The token store accepts a token until the end of the second expiresAt
+        const expiresAtMs = (oauth.expiresAt + 1) * 1000;
+        let timer;
+        const schedule = () => {
+            const remaining = expiresAtMs - Date.now();
+            if (remaining <= 0) {
+                this.logger.info({ msg: '⏱️  WebSocket access token expired', clientId: oauth.clientId });
+                ws.close(CLOSE_TOKEN_EXPIRED, 'Access token expired');
+                return;
+            }
+            timer = setTimeout(schedule, Math.min(remaining, MAX_TIMEOUT_MS));
+        };
+        schedule();
+        return () => clearTimeout(timer);
+    }
+
     onConnection(ws, _req, context) {
         const subscriptions = new Map();
         this.wsClients.add(ws);
@@ -395,7 +460,12 @@ export class MessagingWebSocketServer {
             });
         }, 30_000);
 
+        const cancelTokenExpiry = this.closeAtTokenExpiry(ws, context?.oauth);
+
         ws.on('message', async(raw) => {
+            // ws still delivers messages until the client has answered the close
+            if (ws.readyState !== 1) return;
+
             let msg;
             try {
                 msg = JSON.parse(raw.toString('utf8'));
@@ -420,6 +490,7 @@ export class MessagingWebSocketServer {
 
         ws.on('close', () => {
             clearInterval(heartbeatInterval);
+            cancelTokenExpiry();
             for (const [datapointId, listener] of subscriptions.entries()) {
                 this.stateEngine.unsubscribe(`datapoint:${datapointId}`, listener);
             }

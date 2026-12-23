@@ -16,7 +16,7 @@ Aktuell gibt es in der Runtime:
 
 ### 1.1 OAuth-Token mit Scope `manage`
 
-Alle Endpunkte unter `/api/v2/subscriptions` sind mit Bearer-Auth geschuetzt und benoetigen den Scope `manage`.
+Alle Endpunkte unter `/api/v2/subscriptions` sind mit Bearer-Auth geschuetzt und benoetigen den Scope `manage`. Fuer WebSocket genuegt zum Mitlesen `read`, siehe 4.2.
 
 ```bash
 TOKEN=$(curl -s -X POST http://localhost:3000/oauth/access \
@@ -198,10 +198,10 @@ Der Pfad liegt **nicht** unter `/api/v2`. Andere Pfade werden beim Upgrade mit `
 ### 4.1 Verbindung aufbauen
 
 Voraussetzungen fuer den Upgrade-Request:
-- `Authorization: Bearer <token>` mit Scope `manage` (sonst `401` bzw. `403`)
+- `Authorization: Bearer <token>` mit mindestens einem der Scopes `read`, `write` oder `manage` (sonst `401` bzw. `403`)
 - `Sec-WebSocket-Protocol: gw.knx.org` (sonst `400`)
 
-Beispiel mit dem npm-Paket `ws` (Token siehe 1.1, danach `export TOKEN`):
+Beispiel mit dem npm-Paket `ws` (Token wie in 1.1, aber mit `scope=read`, danach `export TOKEN`):
 
 ```js
 import WebSocket from 'ws';
@@ -224,11 +224,13 @@ Hinweis: Die WebSocket-API im Browser kann keinen `Authorization`-Header setzen.
 
 ### 4.2 Nachrichten vom Client
 
-| `action` | Felder | Antwort (`type`) |
-|----------|--------|------------------|
-| `subscribe` | `items[]` mit `id` und `type: "datapoint"` | `subscribed` |
-| `read` | `id` | `readResult` |
-| `write` | `id`, `value` | `writeResult` |
+| `action` | Felder | Scope | Antwort (`type`) |
+|----------|--------|-------|------------------|
+| `subscribe` | `items[]` mit `id` und `type: "datapoint"` | `read` oder `manage` | `subscribed` |
+| `read` | `id` | `read` oder `manage` | `readResult` |
+| `write` | `id`, `value` | `write` | `writeResult` |
+
+Kein Scope schliesst einen anderen ein. `manage` allein erlaubt daher kein `write`, wie bei `PUT /api/v2/datapoints/values`. Fehlt der Scope, folgt eine `error`-Nachricht mit Status `403`, die Verbindung bleibt offen.
 
 Bei `subscribe` enthaelt `subscribed` nur die neu abonnierten Datapunkte. Unbekannte und bereits abonnierte IDs werden ohne Fehlermeldung uebersprungen.
 
@@ -266,7 +268,13 @@ Bei `subscribe` enthaelt `subscribed` nur die neu abonnierten Datapunkte. Unbeka
 }
 ```
 
-### 4.4 Unterschiede zum HTTP Callback
+### 4.4 Ablauf des Tokens
+
+Laeuft das Access Token ab, schliesst der Server die Verbindung mit dem Close-Code `4401` (`Access token expired`). Der Client muss dann ein neues Token holen, sich neu verbinden und erneut `subscribe` senden. Werte, die sich dazwischen geaendert haben, liefert `read`.
+
+Die Gueltigkeit steht in `expires_in` der Token-Antwort. Standard sind 24 Minuten, einstellbar ueber `OAUTH_ACCESS_TTL` (Sekunden).
+
+### 4.5 Unterschiede zum HTTP Callback
 
 - WebSocket-Subscriptions gelten nur fuer die Dauer der Verbindung. Nach einem Reconnect muss erneut `subscribe` gesendet werden.
 - Sie werden nicht in der Datenbank gespeichert und erscheinen nicht unter `GET /api/v2/subscriptions`.
