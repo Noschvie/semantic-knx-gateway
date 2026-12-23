@@ -101,7 +101,7 @@ Bei Datapunkt-Aenderungen sendet der Dispatcher einen `POST` an die konfiguriert
 POST /knx-callback HTTP/1.1
 Host: mein-dashboard.local
 Content-Type: application/vnd.api+json
-Content-Length: 246
+Content-Length: 273
 Date: Fri, 29 May 2026 10:00:00 GMT
 User-Agent: KNX-IoT-Runtime/0.1.0
 X-Callback-Signature: mN2A...base64...
@@ -125,11 +125,18 @@ Hinweise:
       "attributes": {
         "value": "1",
         "timestamp": "2026-05-29T10:00:00.000Z"
+      },
+      "meta": {
+        "datapointId": "GA-1",
+        "ga": "1/1/1",
+        "dpt": "1.001"
       }
     }
   ]
 }
 ```
+
+`id` ist die oeffentliche UUID des Datapunkts, wie bei `GET /api/v2/datapoints`. Die interne ID steht in `meta.datapointId`.
 
 ---
 

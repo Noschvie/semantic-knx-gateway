@@ -58,6 +58,11 @@ Unreleased
 
 ### Changed
 
+- **HTTP callbacks send the datapoint UUID** — `id` and `links.self` contain the public UUID,
+  as in `GET /datapoints` and the subscription request, instead of the internal id.
+  **Breaking:** receivers that match on the internal id must read it from
+  `meta.datapointId`. `meta` also contains `ga` and `dpt`, as in the WebSocket `update`
+  message.
 - **Device relationships follow the specification** — `datapoints` and `location` are now
   `deviceDatapoints` and `deviceLocation`. **Breaking:** the old names are removed without a
   transition period, because their links pointed to `/api/v1` paths that do not exist.
