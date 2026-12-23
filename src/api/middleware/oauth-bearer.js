@@ -18,6 +18,7 @@
  */
 
 import { tokenStore } from '../routes/oauth-router.js';
+import { parseScopes } from '../routes/helpers/oauth-scopes.js';
 
 /**
  * Returns Express middleware that enforces a Bearer token
@@ -64,8 +65,7 @@ export function bearer(...requiredScopes) {
         }
 
         if (requiredScopes.length > 0) {
-            // Split scopes by whitespace or comma (support both formats)
-            const granted = new Set((entry.scope ?? '').split(/[\s,]+/).filter(Boolean));
+            const granted = new Set(parseScopes(entry.scope));
             const missing = requiredScopes.filter(s => !granted.has(s));
 
             if (missing.length > 0) {

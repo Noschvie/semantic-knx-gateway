@@ -24,6 +24,7 @@
 import express, { Router } from 'express';
 import crypto              from 'crypto';
 import { createLogger }    from '../../utils/logger.js';
+import { parseScopes }     from './helpers/oauth-scopes.js';
 
 const logger = createLogger('OAuthRouter');
 
@@ -128,7 +129,7 @@ const KNOWN_SCOPES = new Set(['read', 'write', 'manage', 'delete:database']);
 
 function validateScope(requestedScope, clientConfig) {
     if (!requestedScope) return { valid: true, scope: '' };
-    const parts = requestedScope.trim().split(/\s+/);
+    const parts = parseScopes(requestedScope);
     // Strip vendor-prefixed scopes for standard validation, keep them if present
     const standard = parts.filter(s => KNOWN_SCOPES.has(s));
     const vendor   = parts.filter(s => !KNOWN_SCOPES.has(s));
@@ -360,8 +361,7 @@ export function bearerAuthMiddleware(requiredScopes = []) {
         }
 
         if (requiredScopes.length > 0) {
-            // Split scopes by whitespace or comma (support both formats)
-            const grantedScopes = new Set((entry.scope ?? '').split(/[\s,]+/));
+            const grantedScopes = new Set(parseScopes(entry.scope));
             const missing = requiredScopes.filter(s => !grantedScopes.has(s));
             if (missing.length > 0) {
                 return res.status(403)

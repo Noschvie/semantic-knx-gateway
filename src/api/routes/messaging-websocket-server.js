@@ -6,6 +6,7 @@ import { WebSocketServer } from 'ws';
 
 import { createLogger } from '../../utils/logger.js';
 import { tokenStore } from './oauth-router.js';
+import { parseScopes } from './helpers/oauth-scopes.js';
 import { stableUuid } from './helpers/knx-iot-uuid.js';
 import { decodeValueForKnx, toSpecValue } from './helpers/knx-iot-dpt.js';
 
@@ -63,7 +64,7 @@ export class MessagingWebSocketServer {
             return { ok: false, status: 401, detail: 'Token is invalid or has expired' };
         }
 
-        const granted = new Set((entry.scope ?? '').split(/\s+/).filter(Boolean));
+        const granted = new Set(parseScopes(entry.scope));
         if (!granted.has('manage')) {
             return { ok: false, status: 403, detail: 'Required scope missing: manage' };
         }
