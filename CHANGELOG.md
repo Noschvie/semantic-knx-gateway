@@ -23,6 +23,9 @@ Unreleased
 
 ### Fixed
 
+- **`lifetime` with several units used only one of them** — `{"hours": 1, "minutes": 30}`,
+  the format returned by `GET /subscriptions/{id}`, was stored as 30 minutes. The units are
+  now added up. (#132)
 - **Links pointed to `/api/v1` or to unfiltered collections** — All `related` links of
   devices, datapoints, functions, locations, installations and the node are now relative to
   the API base (e.g. `/devices/{id}/datapoints`) and lead to existing routes. (#121)
@@ -66,6 +69,12 @@ Unreleased
   **Breaking:** receivers that match on the internal id must read it from
   `meta.datapointId`. `meta` also contains `ga` and `dpt`, as in the WebSocket `update`
   message.
+- **`POST` and `PATCH /subscriptions` reject input without effect** — `422` is returned for
+  `subscriptionType: "websocket"` (use `subscribe` on `/messaging/ws`), for unknown types and
+  for an invalid `lifetime`. **Breaking:** `lifetime` as a string, e.g. `"3600"`, was ignored,
+  so the subscription never expired; it must be a number of seconds or an object. Existing
+  `websocket` records stay in the database without effect and can be deleted with
+  `DELETE /subscriptions/{id}`. (#132)
 - **Device relationships follow the specification** — `datapoints` and `location` are now
   `deviceDatapoints` and `deviceLocation`. **Breaking:** the old names are removed without a
   transition period, because their links pointed to `/api/v1` paths that do not exist.
