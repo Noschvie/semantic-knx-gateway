@@ -694,7 +694,7 @@ curl -s -X POST $SUB_URL \
         \"subscriptionType\": \"callback\",
         \"url\": \"http://my-server.local/callback\",
         \"secret\": \"my-hmac-secret\",
-        \"lifetime\": \"3600\"
+        \"lifetime\": 3600
       },
       \"relationships\": {
         \"subscriptionDatapoints\": {
@@ -879,7 +879,7 @@ curl -s -X PATCH $SUB_URL/$SUB_ID \
     \"data\": {
       \"id\": \"$SUB_ID\",
       \"type\": \"subscription\",
-      \"attributes\": { \"lifetime\": \"172800 seconds\" }
+      \"attributes\": { \"lifetime\": 172800 }
     }
   }" | jq
 ```
@@ -977,7 +977,7 @@ SUB_ID=$(curl -sf -X POST $SUB_URL -H "$AUTH" -H "$H" -d "{
       \"subscriptionType\": \"callback\",
       \"url\": \"http://localhost:9999/test-callback\",
       \"secret\": \"test-secret\",
-      \"lifetime\": \"3600\"
+      \"lifetime\": 3600
     },
     \"relationships\": {
       \"subscriptionDatapoints\": {

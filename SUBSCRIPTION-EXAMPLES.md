@@ -69,7 +69,7 @@ curl -X POST http://localhost:3000/api/v2/subscriptions \
   }'
 ```
 
-`lifetime` ist eine Zahl in Sekunden oder ein Objekt wie `{"minutes": 60}` bzw. `{"hours": 1}`. Ein String wie `"3600"` wird ignoriert. Ohne gueltiges `lifetime` laeuft die Subscription nicht ab.
+`lifetime` ist eine positive Zahl in Sekunden oder ein Objekt mit `hours`, `minutes` und/oder `seconds`, z. B. `{"hours": 1, "minutes": 30}`. Andere Werte, auch Strings wie `"3600"`, werden mit `422` abgelehnt. Ohne `lifetime` oder mit `null` laeuft die Subscription nicht ab. Das gilt auch fuer `PATCH`.
 
 **Antwort (201):**
 
@@ -270,7 +270,7 @@ Bei `subscribe` enthaelt `subscribed` nur die neu abonnierten Datapunkte. Unbeka
 
 - WebSocket-Subscriptions gelten nur fuer die Dauer der Verbindung. Nach einem Reconnect muss erneut `subscribe` gesendet werden.
 - Sie werden nicht in der Datenbank gespeichert und erscheinen nicht unter `GET /api/v2/subscriptions`.
-- `POST /api/v2/subscriptions` mit `subscriptionType: "websocket"` legt nur einen Datenbankeintrag an. Updates werden dafuer nicht versendet, massgeblich ist `subscribe` ueber `/messaging/ws`.
+- `POST /api/v2/subscriptions` mit `subscriptionType: "websocket"` wird mit `422` abgelehnt. Bestehende Eintraege dieses Typs erhalten keine Updates und koennen mit `DELETE /api/v2/subscriptions/:id` entfernt werden.
 - Eine Aktion `unsubscribe` gibt es nicht. Zum Abmelden die Verbindung schliessen.
 - Es koennen nur Datapunkte abonniert werden, keine Installationen und kein Node.
 - Der `CallbackDispatcher` bedient nur HTTP Callbacks. WebSocket-Updates versendet der `MessagingWebSocketServer`.

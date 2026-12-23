@@ -99,24 +99,34 @@ function parsePagination(query) {
     return { page, size };
 }
 
+const SECONDS_PER_UNIT = { seconds: 1, minutes: 60, hours: 3600 };
+
+const LIFETIME_ERROR =
+    'Attribute "lifetime" must be a positive number of seconds or an object with '
+    + '"seconds", "minutes" and/or "hours", e.g. 3600 or {"minutes": 60}.';
+
 /**
  * Normalizes lifetime to seconds (number) for the store.
  * Accepts:
- *   - number         -> directly (already seconds)
- *   - { seconds }    -> seconds
- *   - { minutes }    -> minutes * 60
- *   - { hours }      -> hours * 3600
- *   - null/undefined -> undefined (store default)
+ *   - number                         -> directly (already seconds)
+ *   - { hours, minutes, seconds }    -> sum of the given units (also the format
+ *                                       returned by GET /subscriptions/:id)
+ *   - null/undefined                 -> null (subscription does not expire)
+ * @returns {number|null|undefined} undefined if the value is invalid
  */
 function normalizeLifetime(lifetime) {
-    if (lifetime == null) return undefined;
-    if (typeof lifetime === 'number') return lifetime;
-    if (typeof lifetime === 'object') {
-        if (lifetime.seconds != null) return Number(lifetime.seconds);
-        if (lifetime.minutes != null) return Number(lifetime.minutes) * 60;
-        if (lifetime.hours   != null) return Number(lifetime.hours)   * 3600;
+    if (lifetime == null) return null;
+
+    let seconds;
+    if (typeof lifetime === 'number') {
+        seconds = lifetime;
+    } else if (typeof lifetime === 'object' && !Array.isArray(lifetime)) {
+        const entries = Object.entries(lifetime);
+        if (entries.some(([unit]) => !Object.hasOwn(SECONDS_PER_UNIT, unit))) return undefined;
+        seconds = entries.reduce((sum, [unit, amount]) => sum + Number(amount) * SECONDS_PER_UNIT[unit], 0);
     }
-    return undefined;
+
+    return Number.isFinite(seconds) && seconds > 0 ? seconds : undefined;
 }
 
 // ------------------------------------------------------------
@@ -181,11 +191,33 @@ export function subscriptionsRouter(subscriptionStore, stateEngine) {
             // subscriptionType default = callback
             const subType = attr.subscriptionType ?? 'callback';
 
+            // WebSocket subscriptions belong to a connection and cannot be created here
+            if (subType === 'websocket') {
+                return res.status(422).json(
+                    errorResponse(
+                        422,
+                        'WebSocket subscriptions cannot be created via POST /subscriptions. '
+                        + 'Connect to /messaging/ws and send the action "subscribe".',
+                    ),
+                );
+            }
+
+            if (subType !== 'callback') {
+                return res.status(422).json(
+                    errorResponse(422, 'Attribute "subscriptionType" must be "callback".'),
+                );
+            }
+
             // Callback requires URL
-            if (subType === 'callback' && !attr.url) {
+            if (!attr.url) {
                 return res.status(422).json(
                     errorResponse(422, 'Attribute "url" is required for callback subscriptions.'),
                 );
+            }
+
+            const lifetime = normalizeLifetime(attr.lifetime);
+            if (lifetime === undefined) {
+                return res.status(422).json(errorResponse(422, LIFETIME_ERROR));
             }
 
             // ----------------------------------------------------
@@ -251,7 +283,7 @@ export function subscriptionsRouter(subscriptionStore, stateEngine) {
                     url: attr.url,
                     secret: attr.secret,
                     caCert: attr.caCert,
-                    lifetime: normalizeLifetime(attr.lifetime),
+                    lifetime,
                     datapoints,
                     installations,
                     node,
@@ -365,6 +397,9 @@ export function subscriptionsRouter(subscriptionStore, stateEngine) {
 
             if ('lifetime' in attr) {
                 patch.lifetime = normalizeLifetime(attr.lifetime);
+                if (patch.lifetime === undefined) {
+                    return res.status(422).json(errorResponse(422, LIFETIME_ERROR));
+                }
             }
 
             // Detect non-patchable fields
