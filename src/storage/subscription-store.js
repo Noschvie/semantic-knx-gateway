@@ -182,7 +182,9 @@ export class SubscriptionStore {
     }
 
     /**
-     * Count active subscriptions, optionally filtering out expired ones.
+     * Count active HTTP callback subscriptions, optionally including expired ones.
+     * Records of type 'websocket' have no effect and are not counted; connected
+     * WebSocket clients are counted at runtime by MessagingWebSocketServer.
      * Used by /node endpoint to report currentSubscriptions.
      *
      * @param {object} options
@@ -191,10 +193,12 @@ export class SubscriptionStore {
      */
     async countActive({ includeExpired = false } = {}) {
         const query = includeExpired
-            ? 'SELECT COUNT(*)::int AS count FROM subscriptions WHERE active = TRUE'
+            ? `SELECT COUNT(*)::int AS count
+               FROM subscriptions
+               WHERE type = 'callback' AND active = TRUE`
             : `SELECT COUNT(*)::int AS count
                FROM subscriptions
-               WHERE active = TRUE
+               WHERE type = 'callback' AND active = TRUE
                  AND (expires_at IS NULL OR expires_at > NOW())`;
 
         const result = await this.db.query(query);

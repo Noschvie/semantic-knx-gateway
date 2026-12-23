@@ -55,6 +55,9 @@ Unreleased
   last valid import, including the datapoint mappings, stays active. (#125)
 - **Rooms with the same name and without an ETS identifier overwrote each other** — The
   name-based id gets a number when it is already taken (e.g. `BP-2_flur_2`). (#125)
+- **`GET /node` did not count HTTP callback subscriptions** — `currentSubscriptions` contained
+  only the connected WebSocket clients. It now also includes the active callback
+  subscriptions that have not expired. (#136)
 
 ### Changed
 

@@ -448,7 +448,7 @@ export class RestAPI {
         this.app.use(`${API_BASE}/devices`, devicesRouter(this.semanticEngine, this.stateEngine));
         this.app.use(`${API_BASE}/locations`, locationsRouter(this.semanticEngine));
         this.app.use(`${API_BASE}/installations`, installationsRouter());
-        this.app.use(`${API_BASE}/node`, nodeRouter(this.stateEngine));
+        this.app.use(`${API_BASE}/node`, nodeRouter(this.stateEngine, this.subscriptionStore));
         this.app.use(`${API_BASE}/sites`, sitesRouter(this.semanticEngine));
         this.app.use(`${API_BASE}/subscriptions`, subscriptionsRouter(this.subscriptionStore, this.stateEngine));
 
