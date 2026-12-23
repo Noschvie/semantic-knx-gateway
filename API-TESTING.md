@@ -633,7 +633,7 @@ time curl -s -H "$AUTH_READ" $KNX_IOT_API_URL/datapoints > /dev/null
 > Basis-Pfad: `/api/v2/subscriptions`  
 > Scope: `manage` (lt. KNX IoT Spec 2.1.0)  
 > Auth: `Authorization: Bearer <token>`  
-> WebSocket-Subscription ist aktuell nicht implementiert.
+> WebSocket-Subscription (`/messaging/ws`): siehe [SUBSCRIPTION-EXAMPLES.md](./SUBSCRIPTION-EXAMPLES.md#4-websocket-subscription)
 
 ### Hilfsvariablen vorbereiten
 

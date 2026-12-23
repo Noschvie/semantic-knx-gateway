@@ -4,6 +4,7 @@
 
 import { createLogger } from '../../utils/logger.js';
 import { createHmac } from 'node:crypto';
+import { stableUuid } from './helpers/knx-iot-uuid.js';
 
 function serializeCallbackValue(value) {
     if (value === null || value === undefined) {
@@ -108,7 +109,7 @@ export class CallbackDispatcher {
      * processing path.
      */
     async #onTelegram(event) {
-        const { datapointId, ga, value, timestamp } = event;
+        const { datapointId, ga, dpt, value, timestamp } = event;
 
         if (!datapointId) return;
 
@@ -132,7 +133,7 @@ export class CallbackDispatcher {
         // does not block the others
         await Promise.allSettled(
             subscriptions.map(sub =>
-                this.#deliver(sub, { datapointId, value, timestamp }),
+                this.#deliver(sub, { datapointId, ga, dpt, value, timestamp }),
             ),
         );
     }
@@ -150,9 +151,9 @@ export class CallbackDispatcher {
      */
     async #deliver(sub, event) {
         const { id: subscriptionId, url, secret } = sub;
-        const { datapointId, value, timestamp } = event;
+        const { datapointId } = event;
 
-        const payload = this.#buildPayload(datapointId, value, timestamp);
+        const payload = this.#buildPayload(event);
         const body    = JSON.stringify(payload);
         const date    = new Date().toUTCString();
         const headers = this.#buildHeaders(body, secret, url, date);
@@ -253,35 +254,41 @@ export class CallbackDispatcher {
      *
      * Per spec (UpdateEvent.json): data is an array, each item has
      * id, type, links.self and attributes.{value, timestamp}.
-     * dpt, ga, eventType are not part of the spec schema.
+     * id is the public datapoint UUID, as in GET /datapoints.
+     * The internal datapointId, ga and dpt are not part of the spec schema and
+     * are therefore sent in meta, as in the WebSocket update message.
      *
      * {
      *   "data": [
      *     {
-     *       "id":    "<datapointId>",
+     *       "id":    "<uuid>",
      *       "type":  "datapoint",
-     *       "links": { "self": "/api/v2/datapoints/<id>" },
+     *       "links": { "self": "/api/v2/datapoints/<uuid>" },
      *       "attributes": {
      *         "value":     "1",
      *         "timestamp": "2026-05-29T10:00:00Z"
-     *       }
+     *       },
+     *       "meta": { "datapointId": "GA-1", "ga": "1/1/1", "dpt": "1.001" }
      *     }
      *   ]
      * }
      */
-    #buildPayload(datapointId, value, timestamp) {
+    #buildPayload({ datapointId, ga, dpt, value, timestamp }) {
+        const uuid = stableUuid(datapointId);
+
         return {
             data: [
                 {
-                    id:   datapointId,
+                    id:   uuid,
                     type: 'datapoint',
                     links: {
-                        self: `/api/v2/datapoints/${datapointId}`,
+                        self: `/api/v2/datapoints/${uuid}`,
                     },
                     attributes: {
                         value:     value !== undefined ? serializeCallbackValue(value) : null,
                         timestamp: timestamp ?? new Date().toISOString(),
                     },
+                    meta: { datapointId, ga, dpt },
                 },
             ],
         };
