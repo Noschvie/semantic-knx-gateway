@@ -21,6 +21,14 @@ Unreleased
 - **Locations link to their functions and devices** — New relationships `locationFunctions`
   and `locationDevices`. (#121)
 
+### Security
+
+- **A client could obtain scopes outside its `allowedScopes`** — `POST /oauth/access` split the
+  requested scope only at whitespace, the token check also at commas. A request such as
+  `scope=read,write` was therefore not checked against `allowedScopes`, but granted both
+  scopes, including `manage` and `delete:database`. Both sides now use the same function.
+  Comma-separated scopes stay supported and are validated one by one.
+
 ### Fixed
 
 - **`lifetime` with several units used only one of them** — `{"hours": 1, "minutes": 30}`,
