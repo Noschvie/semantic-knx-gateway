@@ -49,7 +49,7 @@ curl -X POST http://localhost:3000/api/v2/subscriptions \
         "subscriptionType": "callback",
         "url": "https://mein-dashboard.local/knx-callback",
         "secret": "mein-hmac-secret",
-        "lifetime": "3600"
+        "lifetime": 3600
       },
       "relationships": {
         "subscriptionDatapoints": {
@@ -68,6 +68,8 @@ curl -X POST http://localhost:3000/api/v2/subscriptions \
     }
   }'
 ```
+
+`lifetime` ist eine Zahl in Sekunden oder ein Objekt wie `{"minutes": 60}` bzw. `{"hours": 1}`. Ein String wie `"3600"` wird ignoriert. Ohne gueltiges `lifetime` laeuft die Subscription nicht ab.
 
 **Antwort (201):**
 
