@@ -23,6 +23,12 @@ Unreleased
 
 ### Security
 
+- **The built-in OAuth client is disabled when own clients are defined** — `knx-default-client`
+  has all scopes and stayed active next to the clients in `OAUTH_CLIENTS`. **Breaking:** if you
+  use it together with own clients, define it in `OAUTH_CLIENTS`. An empty `OAUTH_CLIENTS`
+  keeps it active. The scripts accept another client through `OAUTH_CLIENT`. (#141)
+- **Warning about insecure OAuth secrets** — At startup the server logs a warning for every
+  client whose secret is empty or the publicly known default. (#141)
 - **A client could obtain scopes outside its `allowedScopes`** — `POST /oauth/access` split the
   requested scope only at whitespace, the token check also at commas. A request such as
   `scope=read,write` was therefore not checked against `allowedScopes`, but granted both

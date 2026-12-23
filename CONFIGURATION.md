@@ -70,6 +70,30 @@ The operational endpoints stay available in this mode: `POST /oauth/access`, `GE
 
 ---
 
+## OAuth2
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `OAUTH_DISABLED` | `false` | `true` disables the token validation: everyone who reaches the API has full access. Dev/test only. `env.example` sets it to `true` — **change this in production** |
+| `OAUTH_ACCESS_TTL` | `1440` | Lifetime of access tokens in seconds (24 minutes) |
+| `OAUTH_REFRESH_TTL` | `86400` | Lifetime of refresh tokens in seconds (24 hours) |
+| `OAUTH_CLIENT_SECRET` | `change-me-in-production` | Secret of the built-in client `knx-default-client` — **change this in production** |
+| `OAUTH_CLIENTS` | `{}` | Own clients as JSON map |
+
+The built-in client `knx-default-client` has all scopes (`read`, `write`, `manage`, `delete:database`). It is active only as long as `OAUTH_CLIENTS` defines no client. If you still need it next to your own clients, define it in `OAUTH_CLIENTS`.
+
+**Example:** a read-only client for a dashboard
+
+```env
+OAUTH_CLIENTS={"dashboard":{"secret":"a-long-random-secret","allowedGrantTypes":["client_credentials"],"allowedScopes":["read"]}}
+```
+
+At startup the server logs a warning for every client whose secret is empty or `change-me-in-production`.
+
+The scripts in `scripts/` use `knx-default-client`. Set `OAUTH_CLIENT` and the secret to use another client. Depending on the script, the variable for the secret is `OAUTH_CLIENT_SECRET` or `OAUTH_SECRET`.
+
+---
+
 ## Database (TimescaleDB / PostgreSQL)
 
 | Variable | Default | Description |
