@@ -74,7 +74,7 @@ The operational endpoints stay available in this mode: `POST /oauth/access`, `GE
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `OAUTH_DISABLED` | `false` | `true` disables the token validation: everyone who reaches the API has full access. Dev/test only. `env.example` sets it to `true` — **change this in production** |
+| `OAUTH_DISABLED` | `false` | `true` disables the token validation: everyone who reaches the API has full access. Dev/test only, the server logs a warning at startup |
 | `OAUTH_ACCESS_TTL` | `1440` | Lifetime of access tokens in seconds (24 minutes) |
 | `OAUTH_REFRESH_TTL` | `86400` | Lifetime of refresh tokens in seconds (24 hours) |
 | `OAUTH_CLIENT_SECRET` | `change-me-in-production` | Secret of the built-in client `knx-default-client` — **change this in production** |

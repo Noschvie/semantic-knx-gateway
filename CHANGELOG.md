@@ -23,6 +23,11 @@ Unreleased
 
 ### Security
 
+- **`env.example` enables the token validation** — It contained `OAUTH_DISABLED=true`, so a
+  copied `.env` ran the API without any authentication. New installations now need a token.
+  Existing `.env` files are not changed; check the value there. (#143)
+- **Warning about disabled OAuth** — At startup the server logs a warning when
+  `OAUTH_DISABLED=true`. (#143)
 - **The built-in OAuth client is disabled when own clients are defined** — `knx-default-client`
   has all scopes and stayed active next to the clients in `OAUTH_CLIENTS`. **Breaking:** if you
   use it together with own clients, define it in `OAUTH_CLIENTS`. An empty `OAUTH_CLIENTS`

@@ -136,12 +136,17 @@ function getClientConfig(clientId) {
 }
 
 /**
- * Logs a warning for every active client whose secret is missing, empty or the
- * publicly documented default. Called once at startup. Secrets are never logged.
+ * Logs a warning if the token validation is disabled (#143), otherwise for every
+ * active client whose secret is missing, empty or the publicly documented default.
+ * Called once at startup. Secrets are never logged.
  */
-export function warnAboutInsecureClients(log = logger) {
-    // Without token validation the client secrets protect nothing
-    if (process.env.OAUTH_DISABLED === 'true') return;
+export function warnAboutInsecureOAuth(log = logger) {
+    if (process.env.OAUTH_DISABLED === 'true') {
+        log.warn('⚠️  OAuth is disabled (OAUTH_DISABLED=true). Everyone who reaches the API has full '
+            + 'access, including writing to the KNX bus and deleting data. Use this for dev/test only.');
+        // Without token validation the client secrets protect nothing
+        return;
+    }
 
     let clients;
     try {
