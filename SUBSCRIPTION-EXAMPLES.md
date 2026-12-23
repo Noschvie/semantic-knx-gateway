@@ -180,12 +180,88 @@ Wichtig: Relationships koennen bei `PATCH` nicht geaendert werden.
 
 ---
 
-## 4. Status WebSocket
+## 4. WebSocket Subscription
 
-Ein WebSocket-Subscription-Endpoint ist in der aktuellen Implementierung nicht vorhanden.
+Endpunkt: `ws://localhost:3000/messaging/ws` (hinter einem HTTPS-Proxy entsprechend `wss://`)
 
-- Kein `GET /api/v2/.../ws`
-- Kein WebSocket-Dispatch im `CallbackDispatcher`
-- Event-Dispatch erfolgt aktuell nur ueber HTTP Callback
+Der Pfad liegt **nicht** unter `/api/v2`. Andere Pfade werden beim Upgrade mit `404` abgewiesen.
 
+### 4.1 Verbindung aufbauen
 
+Voraussetzungen fuer den Upgrade-Request:
+- `Authorization: Bearer <token>` mit Scope `manage` (sonst `401` bzw. `403`)
+- `Sec-WebSocket-Protocol: gw.knx.org` (sonst `400`)
+
+Beispiel mit dem npm-Paket `ws` (Token siehe 1.1, danach `export TOKEN`):
+
+```js
+import WebSocket from 'ws';
+
+const ws = new WebSocket('ws://localhost:3000/messaging/ws', 'gw.knx.org', {
+  headers: { Authorization: `Bearer ${process.env.TOKEN}` },
+});
+
+ws.on('open', () => {
+  ws.send(JSON.stringify({
+    action: 'subscribe',
+    items: [{ id: '123e4567-e89b-12d3-a456-426614174001', type: 'datapoint' }],
+  }));
+});
+
+ws.on('message', (raw) => console.log(JSON.parse(raw.toString())));
+```
+
+Hinweis: Die WebSocket-API im Browser kann keinen `Authorization`-Header setzen. Browser-Clients benoetigen daher ein Backend oder einen Proxy, der den Header ergaenzt.
+
+### 4.2 Nachrichten vom Client
+
+| `action` | Felder | Antwort (`type`) |
+|----------|--------|------------------|
+| `subscribe` | `items[]` mit `id` und `type: "datapoint"` | `subscribed` |
+| `read` | `id` | `readResult` |
+| `write` | `id`, `value` | `writeResult` |
+
+Bei `subscribe` enthaelt `subscribed` nur die neu abonnierten Datapunkte. Unbekannte und bereits abonnierte IDs werden ohne Fehlermeldung uebersprungen.
+
+### 4.3 Nachrichten vom Server
+
+| `type` | Bedeutung |
+|--------|-----------|
+| `welcome` | Direkt nach dem Verbindungsaufbau |
+| `subscribed`, `readResult`, `writeResult` | Antwort auf die jeweilige `action` |
+| `update` | Neues Telegramm fuer einen abonnierten Datapunkt |
+| `ping` | Heartbeat alle 30 Sekunden (JSON-Nachricht, keine Antwort erforderlich) |
+| `error` | Fehler mit `errors[].status` und `errors[].detail` |
+
+**Beispiel `update`:**
+
+```json
+{
+  "type": "update",
+  "data": [
+    {
+      "id": "123e4567-e89b-12d3-a456-426614174001",
+      "type": "datapoint",
+      "attributes": {
+        "value": "true",
+        "valueType": "string",
+        "timestamp": "2026-05-29T10:00:00.000Z"
+      },
+      "meta": {
+        "datapointId": "GA-1",
+        "ga": "1/1/1",
+        "dpt": "1.001"
+      }
+    }
+  ]
+}
+```
+
+### 4.4 Unterschiede zum HTTP Callback
+
+- WebSocket-Subscriptions gelten nur fuer die Dauer der Verbindung. Nach einem Reconnect muss erneut `subscribe` gesendet werden.
+- Sie werden nicht in der Datenbank gespeichert und erscheinen nicht unter `GET /api/v2/subscriptions`.
+- `POST /api/v2/subscriptions` mit `subscriptionType: "websocket"` legt nur einen Datenbankeintrag an. Updates werden dafuer nicht versendet, massgeblich ist `subscribe` ueber `/messaging/ws`.
+- Eine Aktion `unsubscribe` gibt es nicht. Zum Abmelden die Verbindung schliessen.
+- Es koennen nur Datapunkte abonniert werden, keine Installationen und kein Node.
+- Der `CallbackDispatcher` bedient nur HTTP Callbacks. WebSocket-Updates versendet der `MessagingWebSocketServer`.
