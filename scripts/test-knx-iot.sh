@@ -5,6 +5,7 @@
 #
 # Optional: disable OAuth (local dev only): OAUTH_DISABLED=true ./test-knx-iot.sh
 # Optional: override API URL:               API_URL=http://myhost:3000 ./test-knx-iot.sh
+# Optional: override OAuth client:          OAUTH_CLIENT=myclient ./test-knx-iot.sh
 # Optional: override OAuth secret:          OAUTH_CLIENT_SECRET=mysecret ./test-knx-iot.sh
 # Optional: override read GA:               KNX_TEST_GA_READ=1/1/1 ./test-knx-iot.sh
 # Optional: override write GA:              KNX_TEST_GA_WRITE=1/1/1 ./test-knx-iot.sh
@@ -18,6 +19,7 @@
 
 API_URL="${API_URL:-http://localhost:3000}"
 KNX_IOT="$API_URL/api/v2"
+OAUTH_CLIENT="${OAUTH_CLIENT:-knx-default-client}"
 OAUTH_CLIENT_SECRET="${OAUTH_CLIENT_SECRET:-change-me-in-production}"
 KNX_TEST_GA_WRITE="${KNX_TEST_GA_WRITE:-8/1/1}"
 KNX_TEST_GA_TS="${KNX_TEST_GA_TS:-3/6/1}"   # WP Outside temperature
@@ -142,17 +144,17 @@ else
 
   READ_TOKEN=$(ctime "POST /oauth/access (read)" -X POST "$API_URL/oauth/access" \
     -H 'Content-Type: application/x-www-form-urlencoded' \
-    -u "knx-default-client:$OAUTH_CLIENT_SECRET" \
+    -u "$OAUTH_CLIENT:$OAUTH_CLIENT_SECRET" \
     -d 'grant_type=client_credentials&scope=read' | jq -r '.access_token')
 
   WRITE_TOKEN=$(ctime "POST /oauth/access (write)" -X POST "$API_URL/oauth/access" \
     -H 'Content-Type: application/x-www-form-urlencoded' \
-    -u "knx-default-client:$OAUTH_CLIENT_SECRET" \
+    -u "$OAUTH_CLIENT:$OAUTH_CLIENT_SECRET" \
     -d 'grant_type=client_credentials&scope=write' | jq -r '.access_token')
 
   MANAGE_TOKEN=$(ctime "POST /oauth/access (manage)" -X POST "$API_URL/oauth/access" \
     -H 'Content-Type: application/x-www-form-urlencoded' \
-    -u "knx-default-client:$OAUTH_CLIENT_SECRET" \
+    -u "$OAUTH_CLIENT:$OAUTH_CLIENT_SECRET" \
     -d 'grant_type=client_credentials&scope=manage' | jq -r '.access_token')
 
   check "read token"   "$READ_TOKEN"

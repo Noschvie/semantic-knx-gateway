@@ -111,17 +111,56 @@ export const tokenStore = new OAuthTokenStore();
 // ── Client registry ───────────────────────────────────────────────────────────
 // In production load from a DB / config file.
 // Format: { clientId: { secret, allowedGrantTypes: [], allowedScopes: [] } }
-function getClientConfig(clientId) {
-    const clients = JSON.parse(process.env.OAUTH_CLIENTS ?? '{}');
-    // Fall-back: a single built-in client for quick dev/test
-    const defaults = {
+const DEFAULT_CLIENT_SECRET = 'change-me-in-production';
+
+/**
+ * Returns the active clients. The built-in client for quick dev/test has all scopes
+ * and exists only as long as OAUTH_CLIENTS defines no client of its own (#141).
+ */
+function getClients() {
+    const clients = JSON.parse(process.env.OAUTH_CLIENTS || '{}');
+    if (Object.keys(clients).length > 0) return clients;
+
+    return {
         'knx-default-client': {
-            secret: process.env.OAUTH_CLIENT_SECRET ?? 'change-me-in-production',
+            secret: process.env.OAUTH_CLIENT_SECRET ?? DEFAULT_CLIENT_SECRET,
             allowedGrantTypes: ['authorization_code', 'client_credentials', 'refresh_token'],
             allowedScopes: ['read', 'write', 'manage', 'delete:database'],
         },
     };
-    return clients[clientId] ?? defaults[clientId] ?? null;
+}
+
+function getClientConfig(clientId) {
+    const clients = getClients();
+    return Object.hasOwn(clients, clientId) ? clients[clientId] : null;
+}
+
+/**
+ * Logs a warning for every active client whose secret is missing, empty or the
+ * publicly documented default. Called once at startup. Secrets are never logged.
+ */
+export function warnAboutInsecureClients(log = logger) {
+    // Without token validation the client secrets protect nothing
+    if (process.env.OAUTH_DISABLED === 'true') return;
+
+    let clients;
+    try {
+        clients = getClients();
+    } catch {
+        // The parser message can quote parts of the value, including secrets
+        log.error('OAUTH_CLIENTS is not valid JSON. No OAuth client can obtain a token.');
+        return;
+    }
+
+    for (const [clientId, config] of Object.entries(clients)) {
+        if (!config?.secret || config.secret === DEFAULT_CLIENT_SECRET) {
+            log.warn({
+                msg: '⚠️  OAuth client uses an empty or the publicly known default secret. '
+                    + 'Set OAUTH_CLIENT_SECRET or define own clients in OAUTH_CLIENTS.',
+                clientId,
+            });
+        }
+    }
 }
 
 // ── Scope validation ──────────────────────────────────────────────────────

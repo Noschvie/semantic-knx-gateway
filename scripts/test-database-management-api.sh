@@ -5,7 +5,7 @@
 # Tests: GET /info, GET /health, GET /cleanup-jobs, POST /purge, POST /optimize
 
 BASE_URL="http://localhost:3000/api/v2/database"
-CLIENT_ID="knx-default-client"
+CLIENT_ID="${OAUTH_CLIENT:-knx-default-client}"
 OAUTH_CLIENT_SECRET="${OAUTH_CLIENT_SECRET:-change-me-in-production}"
 
 cat << 'EOF'

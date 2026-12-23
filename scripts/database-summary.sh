@@ -9,7 +9,7 @@ set -e
 
 API_BASE_URL="${API_URL:-http://localhost:3000}"
 BASE_URL="${API_BASE_URL}/api/v2/database"
-CLIENT_ID="knx-default-client"
+CLIENT_ID="${OAUTH_CLIENT:-knx-default-client}"
 OAUTH_CLIENT_SECRET="${OAUTH_CLIENT_SECRET:-change-me-in-production}"
 
 # Colors
