@@ -22,7 +22,7 @@ import { sitesRouter } from './routes/sites.js';
 import { statisticsRouter } from './routes/statistics.js';
 import { subscriptionsRouter } from './routes/subscriptions.js';
 import { CallbackDispatcher } from './routes/subscription-dispatcher.js';
-import { oauthRouter, warnAboutInsecureClients } from './routes/oauth-router.js';
+import { oauthRouter, warnAboutInsecureOAuth } from './routes/oauth-router.js';
 import { createDatabaseRouter } from './routes/database.js';
 import { healthRouter } from './routes/health.js';
 import { createImportRouter } from './routes/import.js';
@@ -500,7 +500,7 @@ export class RestAPI {
     async start() {
         const port = parseInt(process.env.API_PORT || '3000');
         await this.preloadOpenApiSpec();
-        warnAboutInsecureClients();
+        warnAboutInsecureOAuth();
 
         return new Promise((resolve) => {
             this.server = this.app.listen(port, '0.0.0.0', () => {
