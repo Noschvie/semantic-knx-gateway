@@ -8,6 +8,11 @@ contributors and users to follow meaningful changes over time.
 Unreleased
 ----------
 
+### Changed
+
+- **GitHub releases contain the changes** — The Create Release workflow uses the section of the
+  version in `CHANGELOG.md` as release notes instead of a link only.
+
 2026-12-24
 ----------
 

@@ -97,7 +97,8 @@ The workflow then
 2. merges `development` into `main`,
 3. creates and pushes the annotated tag,
 4. merges `main` back into `development`,
-5. creates the GitHub release with a link to the changelog,
+5. creates the GitHub release with the release section of the changelog as notes
+   (`scripts/extract-release-notes.js`),
 6. starts the **Docker Build & Push** workflow for the tag, `main` and
    `development`.
 
