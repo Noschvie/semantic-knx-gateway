@@ -7,7 +7,7 @@
 import { Router } from 'express';
 import { bearer } from '../middleware/oauth-bearer.js';
 import { stableUuid, paginate } from './helpers/knx-iot-uuid.js';
-import { toFunctionResource } from './helpers/knx-iot-transform.js';
+import { toFunctionResource, toLocationResource } from './helpers/knx-iot-transform.js';
 import { parseFilters, applyAllFilters } from './helpers/knx-iot-filters.js';
 
 const KNX_SCHEMA_LINK = 'https://schema.knx.org/2020/api';
@@ -19,7 +19,7 @@ function knxError(status, title, detail) {
 export function functionsRouter(semanticEngine) {
     const router = Router();
 
-    // ── GET /api/v1/functions ─────────────────────────────────────────────────
+    // ── GET /api/v2/functions ─────────────────────────────────────────────────
     // Spec §/functions: page[number], page[size], typeFilter, tagFilter, attributeFilter
     router.get('/', bearer('read'), async(req, res) => {
         try {
@@ -38,7 +38,7 @@ export function functionsRouter(semanticEngine) {
         }
     });
 
-    // ── GET /api/v1/functions/:id ─────────────────────────────────────────────
+    // ── GET /api/v2/functions/:id ─────────────────────────────────────────────
     // Spec §/functions/{functionId}
     router.get('/:id', bearer('read'), async(req, res) => {
         try {
@@ -56,7 +56,7 @@ export function functionsRouter(semanticEngine) {
         }
     });
 
-    // ── GET /api/v1/functions/:id/datapoints ─────────────────────────────────
+    // ── GET /api/v2/functions/:id/datapoints ─────────────────────────────────
     // Spec §/functions/{functionId}/datapoints: typeFilter, tagFilter, attributeFilter, timeFilter
     router.get('/:id/datapoints', bearer('read'), async(req, res) => {
         try {
@@ -79,7 +79,7 @@ export function functionsRouter(semanticEngine) {
                 attributes: { title: gaUri },
                 meta: { '@type': ['knx:FunctionPoint'], internalId: gaUri },
                 relationships: {
-                    datapointFunctions: { links: { related: `/api/v1/datapoints/${stableUuid(gaUri)}/functions` } },
+                    datapointFunctions: { links: { related: `/datapoints/${stableUuid(gaUri)}/functions` } },
                 },
             }));
 
@@ -93,7 +93,7 @@ export function functionsRouter(semanticEngine) {
         }
     });
 
-    // ── GET /api/v1/functions/:id/location ───────────────────────────────────
+    // ── GET /api/v2/functions/:id/location ───────────────────────────────────
     // Spec §/functions/{functionId}/location – data MAY be null
     router.get('/:id/location', bearer('read'), async(req, res) => {
         try {
@@ -105,8 +105,9 @@ export function functionsRouter(semanticEngine) {
             if (!fn) {
                 return res.status(404).json(knxError(404, 'Not Found', `Function ${id} not found`));
             }
-            // ETS functions currently have no location mapping
-            res.json({ data: null });
+            // Spec: data MAY be null - the function is not assigned to a location
+            const location = await semanticEngine.getFunctionLocation(fn.id);
+            res.json({ data: location ? toLocationResource(location) : null });
         } catch (error) {
             res.status(500).json(knxError(500, 'Internal Server Error', error.message));
         }

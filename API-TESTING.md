@@ -425,13 +425,27 @@ curl -s -H "$AUTH_READ" $KNX_IOT_API_URL/devices |
 DEVID=$(curl -s -H "$AUTH_READ" $KNX_IOT_API_URL/devices | jq -r '.data[0].id')
 curl -s -H "$AUTH_READ" "$KNX_IOT_API_URL/devices/$DEVID" | jq
 
-# Relationships prüfen – zeigt Link zu Datapoints des Geräts
+# Relationships prüfen – Links auf Location und Datapoints des Geräts (relativ zur API-Basis)
 curl -s -H "$AUTH_READ" "$KNX_IOT_API_URL/devices/$DEVID" | jq '.data.relationships'
 
-# Datapoints eines Geräts abrufen (--globoff wegen eckiger Klammern in filter[deviceId])
+# Location des Geräts (data ist null, wenn keine zugeordnet ist)
+curl -s -H "$AUTH_READ" "$KNX_IOT_API_URL/devices/$DEVID/location" | jq '.data.attributes.title'
+
+# Alle mit dem Gerät verbundenen Datapoints
+curl -s -H "$AUTH_READ" "$KNX_IOT_API_URL/devices/$DEVID/datapoints" | \
+  jq '{total: .meta.collection.total, datapoints: [.data[].attributes.title]}'
+
+# Gerät und Funktionen eines Datapoints
+DPID=$(curl -s -H "$AUTH_READ" $KNX_IOT_API_URL/datapoints | jq -r '.data[0].id')
+curl -s -H "$AUTH_READ" "$KNX_IOT_API_URL/datapoints/$DPID/device" | jq '.data.attributes'
+curl -s -H "$AUTH_READ" "$KNX_IOT_API_URL/datapoints/$DPID/functions" | jq '[.data[].attributes.title]'
+
+# Vendor-Filter: nur Datapoints, deren primäres Gerät es ist (--globoff wegen eckiger Klammern)
 curl -sg --globoff -H "$AUTH_READ" "$KNX_IOT_API_URL/datapoints?filter[deviceId]=$DEVID" | \
   jq '{total: .meta.collection.total, datapoints: [.data[].attributes.title]}'
 ```
+
+> ℹ️ **Primäres Gerät:** Eine Gruppenadresse hängt oft an mehreren Geräten. `/datapoints/{id}/device` und `filter[deviceId]` verwenden davon nur das primäre, also jenes mit der niedrigsten physikalischen Adresse (Geräte ohne Adresse zuletzt). `/devices/{id}/datapoints` liefert dagegen alle verbundenen Datapoints. Ein Datapoint kann daher bei Gerät B gelistet sein, während `/datapoints/{id}/device` Gerät A liefert.
 
 > ⚠️ **Hinweis zu eckigen Klammern:** Gilt auch für `filter[deviceId]` — entweder `--globoff` verwenden oder manuell encodieren (`[` → `%5B`, `]` → `%5D`).
 
@@ -469,6 +483,10 @@ curl -s -H "$AUTH_READ" "$KNX_IOT_API_URL/locations/$LOCID/childlocations" | jq
 
 # Parent-Location (z.B. Stockwerk eines Raums)
 curl -s -H "$AUTH_READ" "$KNX_IOT_API_URL/locations/$LOCID/parentlocation" | jq
+
+# Geräte und Funktionen der Location
+curl -s -H "$AUTH_READ" "$KNX_IOT_API_URL/locations/$LOCID/devices" | jq '[.data[].attributes.title]'
+curl -s -H "$AUTH_READ" "$KNX_IOT_API_URL/locations/$LOCID/functions" | jq '[.data[].attributes.title]'
 ```
 
 **Gesamte Hierarchie traversieren:**
@@ -615,7 +633,7 @@ time curl -s -H "$AUTH_READ" $KNX_IOT_API_URL/datapoints > /dev/null
 > Basis-Pfad: `/api/v2/subscriptions`  
 > Scope: `manage` (lt. KNX IoT Spec 2.1.0)  
 > Auth: `Authorization: Bearer <token>`  
-> WebSocket-Subscription ist aktuell nicht implementiert.
+> WebSocket-Subscription (`/messaging/ws`): siehe [SUBSCRIPTION-EXAMPLES.md](./SUBSCRIPTION-EXAMPLES.md#4-websocket-subscription)
 
 ### Hilfsvariablen vorbereiten
 
@@ -676,7 +694,7 @@ curl -s -X POST $SUB_URL \
         \"subscriptionType\": \"callback\",
         \"url\": \"http://my-server.local/callback\",
         \"secret\": \"my-hmac-secret\",
-        \"lifetime\": \"3600\"
+        \"lifetime\": 3600
       },
       \"relationships\": {
         \"subscriptionDatapoints\": {
@@ -861,7 +879,7 @@ curl -s -X PATCH $SUB_URL/$SUB_ID \
     \"data\": {
       \"id\": \"$SUB_ID\",
       \"type\": \"subscription\",
-      \"attributes\": { \"lifetime\": \"172800 seconds\" }
+      \"attributes\": { \"lifetime\": 172800 }
     }
   }" | jq
 ```
@@ -959,7 +977,7 @@ SUB_ID=$(curl -sf -X POST $SUB_URL -H "$AUTH" -H "$H" -d "{
       \"subscriptionType\": \"callback\",
       \"url\": \"http://localhost:9999/test-callback\",
       \"secret\": \"test-secret\",
-      \"lifetime\": \"3600\"
+      \"lifetime\": 3600
     },
     \"relationships\": {
       \"subscriptionDatapoints\": {

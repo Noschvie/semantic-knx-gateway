@@ -42,7 +42,10 @@ KNX_GATEWAY_IP=192.168.1.100       # IP address of your KNX/IP interface
 KNX_GATEWAY_PORT=3671              # KNXnet/IP tunneling port
 KNX_GATEWAY_PHYS_ADDR=1.1.200      # Physical address used by the tunnel
 KNX_TTL_FILE=your-project.ttl      # TTL filename from ./config directory
+OAUTH_CLIENT_SECRET=your-secret    # Secret of the client knx-default-client
 ```
+
+All API requests need an access token, see [OAuth2](CONFIGURATION.md#oauth2) and [API-TESTING.md](API-TESTING.md).
 
 **3. Place your TTL export in the config directory**
 

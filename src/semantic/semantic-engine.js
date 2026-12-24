@@ -45,17 +45,22 @@ export class SemanticEngine {
             this.logger.info('Initializing semantic engine...');
 
             // Build graph from TTL
-            this.graph = await this.graphBuilder.buildFromTTL(ttlFilePath);
+            const graph = await this.graphBuilder.buildFromTTL(ttlFilePath);
+
+            // Store graph in database and map it to the state engine. A skipped graph
+            // must not touch the mappings either (IMPORT_PRUNE_ENABLED would delete them).
+            const stored = await this.resourceStore.storeGraph(graph);
+            if (stored) {
+                this.graph = graph;
+                await this.semanticMapper.mapDatapointsToStateEngine(graph);
+            }
 
             // Build lookup map once
-            this.deviceToGaMap = this._buildDeviceToGaMap(this.graph.groupAddresses);
+            const groupAddresses = stored
+                ? graph.groupAddresses
+                : await this.resourceStore.getResourcesByType('groupAddress');
+            this.deviceToGaMap = this._buildDeviceToGaMap(groupAddresses);
             this.logger.info(`Built device→GA map for ${this.deviceToGaMap.size} devices`);
-
-            // Store graph in database
-            await this.resourceStore.storeGraph(this.graph);
-
-            // Map to state engine
-            await this.semanticMapper.mapDatapointsToStateEngine(this.graph);
 
             // Backfill datapoint_mappings.device_id from the 'linkedToDevice'
             // relationships so filter[deviceId] can resolve datapoints per device.
@@ -121,6 +126,62 @@ export class SemanticEngine {
      */
     async getAllDevices() {
         return await this.resourceStore.getResourcesByType('device');
+    }
+
+    /**
+     * Get the devices a location contains (building, floor or room)
+     */
+    async getLocationDevices(locationId) {
+        return await this.resourceStore.getRelatedResources(locationId, 'containsDevice', 'device');
+    }
+
+    /**
+     * Get the location an application function is assigned to, or null
+     */
+    async getFunctionLocation(functionId) {
+        return await this.resourceStore.getRelatedSubject(functionId, 'containsFunction', 'location');
+    }
+
+    /**
+     * Get the functions assigned to a location (building, floor or room)
+     */
+    async getLocationFunctions(locationId) {
+        const assigned = await this.resourceStore.getRelatedResources(
+            locationId, 'containsFunction', 'applicationFunction',
+        );
+        const ids = new Set(assigned.map(fn => fn.id));
+        return (await this.getAllApplicationFunctions()).filter(fn => ids.has(fn.id));
+    }
+
+    /**
+     * Get a device by its internal id, or null
+     */
+    async getDevice(deviceId) {
+        const device = await this.resourceStore.getResource(deviceId);
+        return device?.type === 'device' ? device : null;
+    }
+
+    /**
+     * Get the location that contains a device, or null
+     */
+    async getDeviceLocation(deviceId) {
+        return await this.resourceStore.getRelatedSubject(deviceId, 'containsDevice', 'location');
+    }
+
+    /**
+     * Get the ids of all datapoints (group addresses) connected to a device,
+     * including those with another primary device
+     */
+    async getDeviceDatapointIds(deviceId) {
+        return await this.resourceStore.getRelatedSubjectIds(deviceId, 'linkedToDevice');
+    }
+
+    /**
+     * Get the functions that use a datapoint (group address)
+     */
+    async getDatapointFunctions(datapointId) {
+        return (await this.getAllApplicationFunctions())
+            .filter(fn => fn.groupAddressUris?.includes(datapointId));
     }
 
     /**

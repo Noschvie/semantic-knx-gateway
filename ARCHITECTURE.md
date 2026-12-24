@@ -177,7 +177,7 @@ Resolves group addresses to semantic datapoint resources.
 | `dpt` | `TEXT` | Datapoint type |
 | `name` | `TEXT` | Human-readable name |
 | `location_id` | `TEXT` | Associated location UUID |
-| `device_id` | `TEXT` | Associated device UUID |
+| `device_id` | `TEXT` | Primary device: the connected device with the lowest individual address (all connected devices: `linkedToDevice` in `semantic_relationships`) |
 | `function_id` | `TEXT` | Associated function UUID |
 | `metadata` | `JSONB` | Additional semantic metadata |
 
@@ -299,7 +299,11 @@ Primary key: `(subject, predicate, object)` — inserts use `ON CONFLICT DO NOTH
 
 Indexes on `(subject, predicate)` and `(object, predicate)`.
 
-Known predicates include `hasGroupAddress`, `hasDatapoint`, `containsDevice`, and `linkedToDevice`. The full set of predicates is determined by the KNX TTL export content and the Graph Builder's mapping logic.
+Known predicates include `hasFloor`, `hasRoom`, `containsDevice` (location → device, for buildings, floors and rooms), `containsFunction` (location → application function, from `loc:hasApplicationFunction`), `hasGroupAddress`, `hasDatapoint`, and `linkedToDevice`. The full set of predicates is determined by the KNX TTL export content and the Graph Builder's mapping logic.
+
+Every TTL import replaces the whole table inside its transaction, and removes `location`, `device` and `applicationFunction` resources that are no longer part of the export (`groupAddress` resources and datapoint mappings only with `IMPORT_PRUNE_ENABLED=true`). An export without any location is skipped completely when the database already holds locations: a warning is logged, and resources, relationships and mappings stay as they are. Without stored locations it is imported, so projects without a building structure work. Location ids are the ETS identifiers of the spaces (e.g. `BP-6`); they fall back to name-based slugs only when the export carries no identifier, with a number appended when the slug is already taken (`BP-2_flur_2`).
+
+Spaces nested via `loc:hasRoom` / `loc:hasSpace` at any depth (room in a room) and rooms directly below a building that also has floors are locations as well. Their `parentId` is the surrounding space and the parent links to them with `hasRoom`; devices and functions are assigned to every space that lists them in the export (normally exactly one). Spaces already seen in the same building (cycles, a floor listed as room) are ignored.
 
 ---
 
@@ -376,12 +380,12 @@ Three write endpoints are available, all implemented via the shared `writeDatapo
 
 | Endpoint | Description |
 |----------|-------------|
-| `PUT /api/v1/datapoints/values` | Spec-compliant bulk write, responds `204 No Content` |
-| `PUT /api/v1/datapoints/` | Vendor extension: single datapoint write via JSON:API body |
-| `PUT /api/v1/datapoints/by-ga` | Vendor extension: write by group address (used e.g. by Tasmota Berry scripts) |
+| `PUT /api/v2/datapoints/values` | Spec-compliant bulk write, responds `204 No Content` |
+| `PUT /api/v2/datapoints/` | Vendor extension: single datapoint write via JSON:API body |
+| `PUT /api/v2/datapoints/by-ga` | Vendor extension: write by group address (used e.g. by Tasmota Berry scripts) |
 
 ```
-PUT /api/v1/datapoints/values  (or /by-ga or /)
+PUT /api/v2/datapoints/values  (or /by-ga or /)
   │
   ▼
 Route Handler (src/api/routes/datapoints.js)

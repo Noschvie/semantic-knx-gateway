@@ -8,6 +8,129 @@ contributors and users to follow meaningful changes over time.
 Unreleased
 ----------
 
+2026-12-24
+----------
+
+### Added
+
+- **Missing relationship routes of the KNX IoT 3rd Party API** — `GET /devices/{id}/location`,
+  `GET /devices/{id}/datapoints`, `GET /datapoints/{id}/device`,
+  `GET /datapoints/{id}/functions` and `GET /locations/{id}/functions`. Single-item routes
+  return `data: null` when there is no assignment. (#120)
+  - `/datapoints/{id}/device` returns one device. If a group address is connected to several
+    devices, it is the primary one: the device with the lowest individual address.
+  - `/devices/{id}/datapoints` returns every connected datapoint, and can therefore return
+    more than `/datapoints?filter[deviceId]=…`, which only considers the primary device.
+- **Locations link to their functions and devices** — New relationships `locationFunctions`
+  and `locationDevices`. (#121)
+
+### Security
+
+- **`env.example` enables the token validation** — It contained `OAUTH_DISABLED=true`, so a
+  copied `.env` ran the API without any authentication. New installations now need a token.
+  Existing `.env` files are not changed; check the value there. (#143)
+- **Warning about disabled OAuth** — At startup the server logs a warning when
+  `OAUTH_DISABLED=true`. (#143)
+- **The built-in OAuth client is disabled when own clients are defined** — `knx-default-client`
+  has all scopes and stayed active next to the clients in `OAUTH_CLIENTS`. **Breaking:** if you
+  use it together with own clients, define it in `OAUTH_CLIENTS`. An empty `OAUTH_CLIENTS`
+  keeps it active. The scripts accept another client through `OAUTH_CLIENT`. (#141)
+- **Warning about insecure OAuth secrets** — At startup the server logs a warning for every
+  client whose secret is empty or the publicly known default. (#141)
+- **A client could obtain scopes outside its `allowedScopes`** — `POST /oauth/access` split the
+  requested scope only at whitespace, the token check also at commas. A request such as
+  `scope=read,write` was therefore not checked against `allowedScopes`, but granted both
+  scopes, including `manage` and `delete:database`. Both sides now use the same function.
+  Comma-separated scopes stay supported and are validated one by one.
+
+### Fixed
+
+- **`lifetime` with several units used only one of them** — `{"hours": 1, "minutes": 30}`,
+  the format returned by `GET /subscriptions/{id}`, was stored as 30 minutes. The units are
+  now added up. (#132)
+- **Links pointed to `/api/v1` or to unfiltered collections** — All `related` links of
+  devices, datapoints, functions, locations, installations and the node are now relative to
+  the API base (e.g. `/devices/{id}/datapoints`) and lead to existing routes. (#121)
+- **OpenAPI base path** — The default of the server variable `path` is `api/v2` instead of
+  `api/v1`. (#121)
+- **`GET /api/v2/locations/{id}/devices` returned no devices** — The route compared the
+  location id with the room name, which never matched. It now reads the stored
+  `containsDevice` relationship, so every room returns exactly its devices. Devices
+  assigned directly to a floor or a building are linked to it as well. (#119)
+- **Rooms with the same name shared devices and group addresses** — `gaCount` of a room
+  was keyed by the room name, and two rooms with the same name on one floor got the same
+  location id. (#119)
+- **A device moved in ETS stayed in its old room** — A TTL import replaces the stored
+  relationships within its transaction and removes locations that are no longer part of
+  the export. (#119)
+- **`GET /api/v2/functions/{id}/location` always returned `null`** — The assignment
+  `loc:hasApplicationFunction` of the ETS export is stored as `containsFunction`
+  (location → function) and used by the route. Functions without an assignment still
+  return `null`. (#122)
+- **TTL import ignored nested spaces** — Spaces inside rooms (`loc:hasSpace` /
+  `loc:hasRoom` at any depth) and rooms directly below a building that also has floors
+  are imported as locations with their devices, functions and group addresses. Cycles
+  and duplicate references are ignored. (#125)
+- **Deleted devices and functions stayed in the database** — A TTL import now also
+  removes `device` and `applicationFunction` resources that are no longer part of the
+  export. `groupAddress` resources are removed together with their datapoint mappings,
+  only with `IMPORT_PRUNE_ENABLED=true`. (#125)
+- **An export without any location wiped the stored relationships** — If the database
+  already holds locations, such an import is now skipped completely with a warning; the
+  last valid import, including the datapoint mappings, stays active. (#125)
+- **Rooms with the same name and without an ETS identifier overwrote each other** — The
+  name-based id gets a number when it is already taken (e.g. `BP-2_flur_2`). (#125)
+- **`GET /node` did not count HTTP callback subscriptions** — `currentSubscriptions` contained
+  only the connected WebSocket clients. It now also includes the active callback
+  subscriptions that have not expired. (#136)
+
+### Changed
+
+- **WebSocket scopes are checked per action** — `/messaging/ws` accepts a token with `read`,
+  `write` or `manage`. `subscribe` and `read` need `read` or `manage`, `write` needs `write`.
+  A read-only client no longer needs a token that can write to the bus. **Breaking:** a token
+  with only `manage` can no longer write over the WebSocket; request `manage write`. (#138)
+- **WebSocket connections end with the access token** — The server closes the connection with
+  the code `4401` when the token expires. Until now an open connection could still write
+  afterwards. **Breaking:** clients must connect and subscribe again with a new token, by
+  default every 24 minutes (`OAUTH_ACCESS_TTL`). (#138)
+- **HTTP callbacks send the datapoint UUID** — `id` and `links.self` contain the public UUID,
+  as in `GET /datapoints` and the subscription request, instead of the internal id.
+  **Breaking:** receivers that match on the internal id must read it from
+  `meta.datapointId`. `meta` also contains `ga` and `dpt`, as in the WebSocket `update`
+  message.
+- **`POST` and `PATCH /subscriptions` reject input without effect** — `422` is returned for
+  `subscriptionType: "websocket"` (use `subscribe` on `/messaging/ws`), for unknown types and
+  for an invalid `lifetime`. **Breaking:** `lifetime` as a string, e.g. `"3600"`, was ignored,
+  so the subscription never expired; it must be a number of seconds or an object. Existing
+  `websocket` records stay in the database without effect and can be deleted with
+  `DELETE /subscriptions/{id}`. (#132)
+- **Device relationships follow the specification** — `datapoints` and `location` are now
+  `deviceDatapoints` and `deviceLocation`. **Breaking:** the old names are removed without a
+  transition period, because their links pointed to `/api/v1` paths that do not exist.
+  `deviceLocation` is always present. (#121)
+- **The primary device of a group address no longer depends on the export order** — It is the
+  connected device with the lowest individual address; devices without an address come last.
+  **The result of `filter[deviceId]` and the device in the statistics can change once** with
+  the first import after the update. (#120)
+- **Location ids are the ETS identifiers** — Buildings, floors and rooms use their
+  identifier from the export (e.g. `BP-6`) as id instead of a slug of the names.
+  Spaces without an identifier keep a name-based id, prefixed with the id of their
+  parent. **The ids and therefore the public UUIDs of practically all locations change
+  once** with the first import after the update; only buildings without an identifier,
+  and name-based spaces below them, keep their id. Clients that stored a location UUID
+  must read it again. (#119)
+- **Device attributes follow the specification** — Devices return `individualAddress`,
+  `description`, `orderNumber`, `lastModified` and `lastDownloaded` (when the export
+  contains them). **Breaking:** `physAddr` is replaced by `individualAddress` and no
+  longer returned. (#123)
+- **Vendor attributes of devices are namespaced** — `mediaType` and `state` are now
+  returned as `core:mediaType` and `core:state`. **Clients reading `mediaType` or
+  `state` must switch to the new names.** (#123)
+- **Empty device attributes are omitted** — Attributes without information (empty serial
+  number, manufacturer, address, …) are no longer returned as `""` or `null`. Only
+  `title` is always present. (#123)
+
 2026-12-18.2
 ------------
 

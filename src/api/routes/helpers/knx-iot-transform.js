@@ -3,6 +3,7 @@
 // KNX Runtime Engine – https://github.com/Noschvie/semantic-knx-gateway.git
 
 // helpers/knx-iot-transform.js – JSON:API Resource-Transformationen
+// `related` links are relative to the API base (`api.base` of /.well-known/knx).
 
 import { stableUuid } from './knx-iot-uuid.js';
 import { gaToInteger, resolveDatapointTypes, toSpecValue } from './knx-iot-dpt.js';
@@ -39,8 +40,8 @@ export function toDatapointResource(state, options = {}) {
             ...(options.dptAtCapture ? { 'knx:dptAtCapture': options.dptAtCapture } : {}),
         },
         relationships: {
-            datapointFunctions: { links: { related: `/functions?datapointId=${uuid}` } },
-            datapointDevice:    { links: { related: `/devices?datapointId=${uuid}` } },
+            datapointFunctions: { links: { related: `/datapoints/${uuid}/functions` } },
+            datapointDevice:    { links: { related: `/datapoints/${uuid}/device` } },
         },
     };
 }
@@ -56,32 +57,47 @@ export function toLocationResource(loc) {
         attributes: { title: loc.name ?? '', subtype: loc.subtype ?? 'room' },
         meta: { '@type': [`knx:${loc.subtype ?? 'location'}`], internalId: loc.id, uri: loc.uri },
         relationships: {
-            childLocations: { links: { related: `/locations/${uuid}/childlocations` } },
-            parentLocation: { links: { related: `/locations/${uuid}/parentlocation` } },
+            childLocations:    { links: { related: `/locations/${uuid}/childlocations` } },
+            parentLocation:    { links: { related: `/locations/${uuid}/parentlocation` } },
+            locationFunctions: { links: { related: `/locations/${uuid}/functions` } },
+            locationDevices:   { links: { related: `/locations/${uuid}/devices` } },
         },
     };
 }
 
+const isBlank = (value) => value === undefined || value === null || value === '';
+
 /**
  * Transforms a device into a JSON:API resource.
+ * Attributes without information are omitted. `mediaType` and `state` are not part of
+ * the specification and carry the namespace of the KNX core ontology they are read from.
+ * The individual address is `individualAddress`, as in the specification.
  */
 export function toDeviceResource(dev) {
     const uuid = stableUuid(dev.id ?? dev.uri ?? '');
+    const candidates = {
+        title:             dev.name ?? '',
+        description:       dev.description,
+        manufacturer:      dev.manufacturer,
+        orderNumber:       dev.orderNumber,
+        serialNumber:      dev.serialNumber,
+        individualAddress: dev.physAddr,
+        lastModified:      dev.lastModified,
+        lastDownloaded:    dev.lastDownloaded,
+        'core:mediaType':  dev.mediaType,
+        'core:state':      dev.state,
+    };
+    const attributes = Object.fromEntries(
+        Object.entries(candidates).filter(([key, value]) => key === 'title' || !isBlank(value)),
+    );
     return {
         id:   uuid,
         type: 'device',
-        attributes: {
-            title:        dev.name ?? '',
-            manufacturer: dev.manufacturer ?? null,
-            serialNumber: dev.serialNumber ?? null,
-            physAddr:     dev.physAddr ?? null,
-            mediaType:    dev.mediaType ?? null,
-            state:        dev.state ?? null,
-        },
+        attributes,
         meta: { '@type': ['knx:device'], internalId: dev.id, uri: dev.uri },
         relationships: {
-            datapoints: { links: { related: `/api/v1/datapoints?filter[deviceId]=${uuid}` } },
-            ...(dev.room ? { location: { links: { related: `/api/v1/locations?filter[deviceId]=${uuid}` } } } : {}),
+            deviceLocation:   { links: { related: `/devices/${uuid}/location` } },
+            deviceDatapoints: { links: { related: `/devices/${uuid}/datapoints` } },
         },
     };
 }
@@ -104,10 +120,10 @@ export function toFunctionResource(fn) {
         relationships: {
             // Spec §FunctionCollection: both functionLocation and functionDatapoints required
             functionLocation: {
-                links: { related: `/api/v1/functions/${uuid}/location` },
+                links: { related: `/functions/${uuid}/location` },
             },
             functionDatapoints: {
-                links: { related: `/api/v1/functions/${uuid}/datapoints` },
+                links: { related: `/functions/${uuid}/datapoints` },
             },
         },
     };

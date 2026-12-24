@@ -14,10 +14,10 @@ function knxError(status, title, detail) {
     return { errors: [{ title, links: KNX_SCHEMA_LINK, status: String(status), detail }] };
 }
 
-export function nodeRouter(stateEngine) {
+export function nodeRouter(stateEngine, subscriptionStore) {
     const router = Router();
 
-    // ── GET /api/v1/node ──────────────────────────────────────────────────────
+    // ── GET /api/v2/node ──────────────────────────────────────────────────────
     // Spec §/node: type = "service", no pagination
     router.get('/', bearer('read'), async(req, res) => {
         try {
@@ -28,9 +28,9 @@ export function nodeRouter(stateEngine) {
             let dbSubscriptions = 0;
             let wsSubscriptions = 0;
 
-            // 1. Count valid (non-expired) subscriptions from DB
+            // 1. Count valid (non-expired) HTTP callback subscriptions from DB
             try {
-                dbSubscriptions = await stateEngine?.subscriptionStore?.countActive?.({ includeExpired: false }) ?? 0;
+                dbSubscriptions = await subscriptionStore?.countActive({ includeExpired: false }) ?? 0;
             } catch (error) {
                 // Log error but don't fail the endpoint
                 console.warn('Failed to count DB subscriptions:', error.message);
@@ -69,7 +69,7 @@ export function nodeRouter(stateEngine) {
                     },
                     relationships: {
                         nodeSubscriptions: {
-                            links: { related: '/api/v1/subscriptions' },
+                            links: { related: '/subscriptions' },
                         },
                     },
                 },

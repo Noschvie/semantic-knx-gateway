@@ -65,7 +65,7 @@ run_sql() {
 get_api_token() {
   TOKEN_RESPONSE=$(curl -s -X POST ${API_BASE_URL}/oauth/access \
     -H "Content-Type: application/x-www-form-urlencoded" \
-    -d "grant_type=client_credentials&scope=read,delete:database&client_id=knx-default-client&client_secret=${OAUTH_CLIENT_SECRET:-change-me-in-production}")
+    -d "grant_type=client_credentials&scope=read,delete:database&client_id=${OAUTH_CLIENT:-knx-default-client}&client_secret=${OAUTH_CLIENT_SECRET:-change-me-in-production}")
 
   TOKEN=$(echo "$TOKEN_RESPONSE" | jq -r '.access_token')
   if [ -z "$TOKEN" ] || [ "$TOKEN" == "null" ]; then

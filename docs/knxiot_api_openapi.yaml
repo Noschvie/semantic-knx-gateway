@@ -70,7 +70,7 @@ servers:
         default: gateway.knx.local
       path:
         description: corresponds to the URL base part of the KNX IoT 3rd Party API endpoints
-        default: api/v1
+        default: api/v2
 
 tags:
   - name: authorization
@@ -4705,10 +4705,29 @@ paths:
         The endpoint allows to:
         - subscribe to CoV of datapoints 
         - read/write datapoint values
+
+        # Scopes and token expiry
+        **Vendor decision of semantic-knx-gateway, not part of the KNX IoT 3rd Party API specification.**
+        The specification requires the scope `manage`. This server accepts the upgrade with any of the scopes
+        `read`, `write` or `manage` and checks the scope per action:
+        - `subscribe` and `read`: `read` or `manage`
+        - `write`: `write`
+
+        No scope includes another one. An action without the required scope is answered with an `error` message
+        with status `403`; the connection stays open.
+        When the access token expires, the server closes the connection with the close code `4401`.
+
+        See `SUBSCRIPTION-EXAMPLES.md` for the message format.
            
       tags:
         - subscription
       operationId: createWebsocket
+      servers:
+        - url: "https://{authority}"
+          description: The endpoint is not located below the base path of the API.
+          variables:
+            authority:
+              default: gateway.knx.local
       parameters:
         - $ref: "#/components/parameters/WsUpgrade"
         - $ref: "#/components/parameters/WsConnection"
@@ -4745,6 +4764,8 @@ paths:
           $ref: "#/components/responses/httpStatusBadRequest"
         "401":
           $ref: "#/components/responses/httpStatusUnauthorized"  
+        "403":
+          $ref: "#/components/responses/httpStatusForbidden"
         "404":
           $ref: "#/components/responses/httpStatusNotFound"  
         "500":
@@ -4752,6 +4773,8 @@ paths:
         default:
           $ref: "#/components/responses/httpStatusDefaultError"
       security:  
+        - OAuth2: [read]
+        - OAuth2: [write]
         - OAuth2: [manage]
           
 

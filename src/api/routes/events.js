@@ -8,7 +8,7 @@ import { bearer } from '../middleware/oauth-bearer.js';
 export function eventsRouter(stateEngine, db) {
     const router = Router();
 
-    // GET /api/v1/events - Get recent events
+    // GET /api/v2/events - Get recent events
     router.get('/', bearer('read'), async(req, res) => {
         try {
             const { limit = 100, ga, startTime, endTime } = req.query;

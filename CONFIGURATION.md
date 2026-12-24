@@ -44,6 +44,10 @@ KNX_TTL_FILE=
 
 If `KNX_TTL_FILE` is not set, the API will start without semantic enrichment and respond with HTTP 503 to semantic endpoints. This is useful for deployments where you only need raw KNX telegram processing.
 
+The operational endpoints stay available in this mode: `POST /oauth/access`, `GET /health`, `GET /info`, `GET /api/v2/health` and all routes under `/api/v2/database` (for example `GET /api/v2/database/health`; the other database routes still require a Bearer token). All other endpoints answer 503.
+
+`GET /api/v2/health` requires a Bearer token with the `read` scope. Its `checks` array contains `{ "name": "semantic", "status": "warn", "detail": "not loaded" }`, and the overall status is `degraded`, unless the database check fails: then it is `down`.
+
 ---
 
 ## KNX/IP Interface
@@ -63,6 +67,30 @@ If `KNX_TTL_FILE` is not set, the API will start without semantic enrichment and
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `API_PORT` | `3000` | Port the REST API and WebSocket server listen on |
+
+---
+
+## OAuth2
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `OAUTH_DISABLED` | `false` | `true` disables the token validation: everyone who reaches the API has full access. Dev/test only, the server logs a warning at startup |
+| `OAUTH_ACCESS_TTL` | `1440` | Lifetime of access tokens in seconds (24 minutes) |
+| `OAUTH_REFRESH_TTL` | `86400` | Lifetime of refresh tokens in seconds (24 hours) |
+| `OAUTH_CLIENT_SECRET` | `change-me-in-production` | Secret of the built-in client `knx-default-client` — **change this in production** |
+| `OAUTH_CLIENTS` | `{}` | Own clients as JSON map |
+
+The built-in client `knx-default-client` has all scopes (`read`, `write`, `manage`, `delete:database`). It is active only as long as `OAUTH_CLIENTS` defines no client. If you still need it next to your own clients, define it in `OAUTH_CLIENTS`.
+
+**Example:** a read-only client for a dashboard
+
+```env
+OAUTH_CLIENTS={"dashboard":{"secret":"a-long-random-secret","allowedGrantTypes":["client_credentials"],"allowedScopes":["read"]}}
+```
+
+At startup the server logs a warning for every client whose secret is empty or `change-me-in-production`.
+
+The scripts in `scripts/` use `knx-default-client`. Set `OAUTH_CLIENT` and the secret to use another client. Depending on the script, the variable for the secret is `OAUTH_CLIENT_SECRET` or `OAUTH_SECRET`.
 
 ---
 

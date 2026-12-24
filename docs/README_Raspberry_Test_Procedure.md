@@ -112,12 +112,12 @@ docker inspect semantic-knx-runtime --format='{{json .State.Health}}' | python3 
 docker compose -f docker-compose.yml -f docker-compose.prod.yml logs -f --tail=50
 ```
 
-> **Note:** The health check validates `/.well-known/knx`. This endpoint
-> returns HTTP 503 as long as no valid TTL file has been loaded →
-> `semantic-knx-runtime` remains in the `starting` state.
-> Only after the Semantic Engine has been loaded successfully will the status
-> switch to `healthy`.
-> Check with: `docker logs semantic-knx-runtime 2>&1 | grep "Phase 3"`
+> **Note:** The health check validates `/health`, which answers HTTP 200 as soon
+> as the API is up, even without a TTL file. A missing TTL file therefore does
+> not keep `semantic-knx-runtime` in the `starting` state; check
+> `GET /api/v2/health` (`semantic` check, requires a `read` Bearer token) or the
+> logs instead:
+> `docker logs semantic-knx-runtime 2>&1 | grep "Phase 3"`
 
 ---
 
@@ -256,7 +256,7 @@ docker rmi ghcr.io/noschvie/semantic-knx-gateway:development
 | timescaledb does not start | `docker compose logs timescaledb` – permissions: `sudo chown -R 1000:1000 volumes/` |
 | `403 Forbidden` during OAuth | Client ID / secret do not match `OAUTH_CLIENTS` in `.env` |
 | API does not respond on port 3000 | `docker compose ps` – firewall on Pi: `sudo ufw allow 3000` |
-| `/.well-known/knx` returns HTTP 503 | TTL file missing or invalid – check `docker logs semantic-knx-runtime \| grep "Phase 3"`; verify that `config/project-prod.ttl` exists and is a valid TTL file (not empty) |
-| `semantic-knx-runtime` remains in `starting` | Consequence of the 503 issue above – health check switches to `healthy` only after successful TTL loading |
+| `/.well-known/knx` returns HTTP 503 | TTL file missing or invalid – check `GET /api/v2/health` with a `read` Bearer token (`semantic` check) and `docker logs semantic-knx-runtime \| grep "Phase 3"`; verify that `config/project-prod.ttl` exists and is a valid TTL file (not empty) |
+| `semantic-knx-runtime` is `healthy` but semantic endpoints return 503 | The health check (`/health`) does not depend on the TTL file – see the row above |
 | timescaledb image not available for arm64 | Fallback: `image: postgres:18-alpine` + `TIMESCALEDB_ENABLED=false` in `.env` |
 | `EISDIR` error when starting container | Old deployment configuration detected – update `.env` to use `KNX_TTL_FILE=filename.ttl` instead of `KNX_TTL_PATH=/full/path` |
