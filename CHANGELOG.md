@@ -8,6 +8,9 @@ contributors and users to follow meaningful changes over time.
 Unreleased
 ----------
 
+2026-12-24
+----------
+
 ### Added
 
 - **Missing relationship routes of the KNX IoT 3rd Party API** — `GET /devices/{id}/location`,
