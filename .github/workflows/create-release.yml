@@ -62,6 +62,13 @@ jobs:
           echo "✅ CHANGELOG.md successfully updated"
           git diff CHANGELOG.md
 
+      # Before anything is pushed, so a problem with the changelog stops the release.
+      # Kept outside the repository, because the later steps switch branches.
+      - name: Create release notes
+        run: |
+          node scripts/extract-release-notes.js "$VERSION" "$GITHUB_REPOSITORY" > "$RUNNER_TEMP/release-notes.md"
+          cat "$RUNNER_TEMP/release-notes.md"
+
       - name: Commit CHANGELOG on development
         run: |
           git add CHANGELOG.md
@@ -95,7 +102,7 @@ jobs:
         run: |
           gh release create "$VERSION" \
             --title "$VERSION" \
-            --notes "See CHANGELOG.md for details: https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md"
+            --notes-file "$RUNNER_TEMP/release-notes.md"
 
       # Tag, main and development were pushed with GITHUB_TOKEN, which does not
       # trigger the Docker Build workflow. Start it explicitly for each ref.
