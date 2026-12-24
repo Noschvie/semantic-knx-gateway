@@ -91,6 +91,12 @@ Unreleased
 
 ### Changed
 
+- **OAuth, health and info endpoints work without a TTL file** — `/oauth`, `/health`, `/info`,
+  `/api/v2/health` and `/api/v2/database` now answer even if the semantic layer is not loaded,
+  so clients can tell a missing TTL file from an unreachable gateway. All other routes still
+  return `503`, now with CORS headers. (#101)
+- **The Docker health check probes `/health`** — It used `/.well-known/knx`, which returns `503`
+  without a TTL file. If you use your own compose file, adapt the `healthcheck` there. (#101)
 - **WebSocket scopes are checked per action** — `/messaging/ws` accepts a token with `read`,
   `write` or `manage`. `subscribe` and `read` need `read` or `manage`, `write` needs `write`.
   A read-only client no longer needs a token that can write to the bus. **Breaking:** a token
