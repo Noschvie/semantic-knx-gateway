@@ -10,8 +10,17 @@ Unreleased
 
 ### Changed
 
+- **DPT 3 (relative dimming and blinds control) is decoded** — Telegrams of DPT 3.007 and 3.008
+  were passed on as a raw number with a warning in the log. They are now decoded to
+  `{ "increase": true, "stepCode": 1 }`; `stepCode` 0 means stop. Clients that read the raw
+  number must be adapted. Existing history entries are not changed. (#148)
 - **GitHub releases contain the changes** — The Create Release workflow uses the section of the
   version in `CHANGELOG.md` as release notes instead of a link only.
+
+### Fixed
+
+- **Structured values in the statistics** — Values without a formatted text (DPT 3, DPT 18) are
+  shown as JSON text instead of `[object Object]`. (#148)
 
 2026-12-24
 ----------

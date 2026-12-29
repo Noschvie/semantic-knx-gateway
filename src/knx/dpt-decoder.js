@@ -27,6 +27,9 @@ export class DPTDecoder {
             case 1: // DPT 1.xxx - Boolean
                 return this.decodeDPT1(rawValue);
 
+            case 3: // DPT 3.xxx - 4-bit relative dimming/blinds control
+                return this.decodeDPT3(rawValue);
+
             case 5: // DPT 5.xxx - 8-bit unsigned
                 return this.decodeDPT5(rawValue, sub);
 
@@ -132,6 +135,17 @@ export class DPTDecoder {
             return (value[0] & 0x01) !== 0;
         }
         return Boolean(value);
+    }
+
+    decodeDPT3(value) {
+        // Relative control: 4 bits, cSSS
+        // c   = direction (3.007: 1 = brighter, 0 = darker; 3.008: 1 = down, 0 = up)
+        // SSS = step code (0 = stop, 1-7 = range divided into 2^(SSS-1) intervals)
+        const raw = this.toNumber(value);
+        return {
+            increase: (raw & 0x08) !== 0,
+            stepCode: raw & 0x07,
+        };
     }
 
     decodeDPT5(value, sub) {
@@ -400,6 +414,7 @@ export class DPTDecoder {
 
         const typeMap = {
             1: 'boolean',
+            3: 'object',
             5: 'number',
             6: 'number',
             7: 'number',

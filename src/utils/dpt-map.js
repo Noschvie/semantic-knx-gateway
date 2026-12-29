@@ -34,7 +34,9 @@ export const DPT_NAME_MAP = {
 
     // DPT 3.x - 4-bit dimming/blinds
     'dimming':          '3.007',
+    'controlDimming':   '3.007',
     'blinds':           '3.008',
+    'controlBlinds':    '3.008',
 
     // DPT 5.x – 8-Bit unsigned
     'percent':          '5.001',

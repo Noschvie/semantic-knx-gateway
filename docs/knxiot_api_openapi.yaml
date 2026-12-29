@@ -4717,6 +4717,15 @@ paths:
         with status `403`; the connection stays open.
         When the access token expires, the server closes the connection with the close code `4401`.
 
+        # Structured values
+        Values with several fields are sent as a JSON string with `valueType: "object"`.
+        Relative dimming (DPT 3.007) and blinds control (DPT 3.008) use `{"increase":true,"stepCode":1}`:
+        - `increase`: `true` = brighter or down, `false` = darker or up
+        - `stepCode`: `0` = stop (`increase` has no meaning then), `1` to `7` = step size, from 100 % (`1`)
+          to about 1.6 % (`7`)
+
+        One `update` is sent per received telegram, also if the value is the same as before.
+
         See `SUBSCRIPTION-EXAMPLES.md` for the message format.
            
       tags:

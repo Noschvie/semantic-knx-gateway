@@ -4,7 +4,8 @@
 
 /**
  * Formats a DPT value for display
- * Extracts the 'formatted' field from decoded DPT objects (DPT 10, 11, 18, 19)
+ * Extracts the 'formatted' field from decoded DPT objects (DPT 10, 11, 19)
+ * Objects without this field (DPT 3, 18) are shown as JSON text
  * Falls back to the original value if not a valid JSON object
  *
  * @param {*} value - The value to format (can be string, object, or any type)
@@ -22,12 +23,12 @@ export function formatDPTValue(value, fallback = 'N/A') {
         if ((value.startsWith('{') || value.startsWith('[')) && value.trim()) {
             try {
                 const parsed = JSON.parse(value);
-                // Use formatted field if available (for DPT 10, 11, 18, 19)
+                // Use formatted field if available (for DPT 10, 11, 19)
                 if (parsed.formatted) {
                     return parsed.formatted;
                 }
-                // Return string representation if no formatted field
-                return String(parsed);
+                // Objects without formatted field: String() would give "[object Object]"
+                return Array.isArray(parsed) ? String(parsed) : value;
             } catch (_e) {
                 // Keep original string if not valid JSON
                 return value;
