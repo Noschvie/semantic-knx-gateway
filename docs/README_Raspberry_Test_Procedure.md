@@ -30,10 +30,10 @@ sudo apt-get install -y jq curl
 ```bash
 # Pull image from GitHub Container Registry
 # (arm64 will be selected automatically based on the Pi architecture)
-docker pull ghcr.io/noschvie/semantic-knx-gateway:development
+docker pull ghcr.io/noschvie/semantic-knx-gateway:latest
 
 # Verify architecture
-docker inspect ghcr.io/noschvie/semantic-knx-gateway:development \
+docker inspect ghcr.io/noschvie/semantic-knx-gateway:latest \
   | grep -A2 '"Architecture"'
 # Expected result: "Architecture": "arm64"
 ```
@@ -243,7 +243,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml down
 docker compose -f docker-compose.yml -f docker-compose.prod.yml down -v
 
 # Remove image
-docker rmi ghcr.io/noschvie/semantic-knx-gateway:development
+docker rmi ghcr.io/noschvie/semantic-knx-gateway:latest
 ```
 
 ---

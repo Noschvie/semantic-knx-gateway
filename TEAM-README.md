@@ -7,7 +7,7 @@ consistent developer experience across platforms.
 Checklist
 - [ ] Read the sections below on line endings and Git configuration
 - [ ] Run the recommended commands once after cloning
-- [ ] Use the **Create Release** workflow (section 7) when publishing from `development` to `main`
+- [ ] Use the **Create Release** workflow (section 7) when publishing a release
 
 1) Line endings (.gitattributes)
 --------------------------------
@@ -73,17 +73,23 @@ git commit -m "Add .gitattributes and normalize line endings"
 - Ask on the team's chat or open an issue in this repository with the
   exact `git status` / `git diff` output.
 
-7) Release workflow (development -> main + tag)
-------------------------------------------------
+7) Branches and release workflow
+--------------------------------
+`main` is the only long-lived branch. Work happens on short-lived branches from
+`main`; a pull request goes to `main` and is merged when the tests pass, so
+`main` can be released at any time. A release contains everything merged since
+the last one. An urgent fix without the rest needs a short-lived branch from the
+release tag.
+
 Releases use date-based versions `vYYYY.MM.DD`. A further release on the same
 day gets a sequence number: `vYYYY.MM.DD.1`, `.2`, …
 
-1. Make sure everything for the release is merged into `development`, CI is
+1. Make sure everything for the release is merged into `main`, CI is
    green, and the changes are listed under `Unreleased` in `CHANGELOG.md`.
 2. Run **Actions → Create Release → Run workflow** with the version, e.g.
-   `v2026.12.07`. Leave "Use workflow from" on `development` (the default
-   branch); the workflow always releases `development`, the selection only
-   decides which version of the workflow file runs.
+   `v2026.12.07`. Leave "Use workflow from" on `main` (the default
+   branch); the workflow always releases `main`, the selection only decides
+   which version of the workflow file runs.
 
 The workflow stops right away if the version format is invalid or the tag
 already exists.
@@ -93,15 +99,13 @@ The workflow then
 1. inserts the release date (with sequence number, if any) as a heading below
    `Unreleased` in `CHANGELOG.md`, so the collected entries become the release
    section and an empty `Unreleased` stays on top, and commits this on
-   `development`,
-2. merges `development` into `main`,
-3. creates and pushes the annotated tag,
-4. merges `main` back into `development`,
-5. creates the GitHub release with a link to the changelog,
-6. starts the **Docker Build & Push** workflow for the tag, `main` and
-   `development`.
+   `main`,
+2. creates the annotated tag and pushes it together with `main`,
+3. creates the GitHub release with the release section of the changelog as notes
+   (`scripts/extract-release-notes.js`),
+4. starts the **Docker Build & Push** workflow for the tag and `main`.
 
-Step 6 is needed because pushes made with the workflow's `GITHUB_TOKEN` do not
+Step 4 is needed because pushes made with the workflow's `GITHUB_TOKEN` do not
 trigger other workflows. Without it, no images are built for releases. If a
 build has to be repeated, run **Actions → Docker Build & Push → Run workflow**
 and pick the tag or branch.
@@ -111,8 +115,9 @@ Resulting images (`ghcr.io/noschvie/semantic-knx-gateway`):
 | Tag | Built from |
 | --- | --- |
 | `2026.12.07`, `2026.12.07.1`, … | release tag (`v` prefix removed) |
-| `latest` | `main` and release tags |
-| `main`, `development` | branch |
+| `latest` | newest release tag |
+| `edge` | current state of `main` |
+| branch name | other branches, if the build is started manually |
 | `sha-<commit>` | every build |
 
 Quick verification after release:
@@ -126,19 +131,17 @@ docker pull ghcr.io/noschvie/semantic-knx-gateway:YYYY.MM.DD
 Manual fallback (only if the workflow cannot be used): run the steps of
 `.github/workflows/create-release.yml` locally — `node
 scripts/update-changelog-for-release.js vYYYY.MM.DD`, commit on
-`development`, merge `development` into `main` with `--no-ff`, create the
-annotated tag, merge `main` back into `development`, push all three and
-create the GitHub release. Pushes with your own credentials trigger the Docker
-builds automatically.
+`main`, create the annotated tag, push both and create the GitHub release.
+Pushes with your own credentials trigger the Docker builds automatically.
 
 8) Release template (copy/paste)
 --------------------------------
 Release checklist (execute in order):
-- [ ] All changes for the release merged into `development`, CI green
+- [ ] All changes for the release merged into `main`, CI green
 - [ ] Entries listed under `Unreleased` in `CHANGELOG.md`
 - [ ] **Create Release** run with `vYYYY.MM.DD` (or `vYYYY.MM.DD.N`)
 - [ ] Workflow run green, GitHub release created
-- [ ] Docker builds for the tag, `main` and `development` green
+- [ ] Docker builds for the tag and `main` green
 - [ ] Image `ghcr.io/noschvie/semantic-knx-gateway:YYYY.MM.DD` pullable
 
 IntelliJ IDEA (Windows) — recommended project settings

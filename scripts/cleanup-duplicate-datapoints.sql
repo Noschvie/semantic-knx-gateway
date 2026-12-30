@@ -27,7 +27,7 @@
 -- Usage (Docker Compose — service "timescaledb")
 --   Reference stack:
 --     docker compose -f docker-compose.yml -f docker-compose.prod.yml ps
---       semantic-knx-runtime   ghcr.io/noschvie/semantic-knx-gateway:development
+--       semantic-knx-runtime   ghcr.io/noschvie/semantic-knx-gateway:latest
 --       timescaledb            timescale/timescaledb:latest-pg18
 --
 --   Pipe this file into psql inside the timescaledb container. Adjust the

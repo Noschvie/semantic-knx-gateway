@@ -27,7 +27,7 @@ function readPackageVersion(candidates = PACKAGE_JSON_CANDIDATES) {
  * The version the gateway reports in GET /info and GET /api/v2/health.
  *
  * A Docker image built by the workflow carries the release it was built from
- * in APP_VERSION (e.g. "2026.12.18.1", or "development-3292af2" for a branch
+ * in APP_VERSION (e.g. "2026.12.18.1", or "main-3292af2" for a branch
  * build; see the Dockerfile). Without it, as with `npm start`, the version of
  * package.json is used.
  *

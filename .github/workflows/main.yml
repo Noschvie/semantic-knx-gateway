@@ -4,15 +4,13 @@ on:
   push:
     branches:
       - main
-      - development
     tags:
       - "v*"
   pull_request:
     branches:
       - main
-      - development
-  # Started by the Create Release workflow for the release tag, main and
-  # development (pushes with GITHUB_TOKEN do not trigger this workflow).
+  # Started by the Create Release workflow for the release tag and main
+  # (pushes with GITHUB_TOKEN do not trigger this workflow).
   # Can also be run manually for any branch or tag.
   workflow_dispatch:
 
@@ -35,7 +33,7 @@ jobs:
       # Version the image reports in GET /info and GET /api/v2/health: the
       # release tag of the built commit without the "v" (also for the main build
       # the Create Release workflow starts for the tagged commit), otherwise the
-      # branch with the short commit, e.g. development-3292af2. Ref names come in
+      # branch with the short commit, e.g. main-3292af2. Ref names come in
       # through the environment, never into the script source. A failing tag
       # fetch fails the build when the remote has release tags: otherwise a
       # release image would silently report the branch version instead of its
@@ -90,9 +88,13 @@ jobs:
           # Release tags: v2026.12.07 -> 2026.12.07, v2026.12.07.1 -> 2026.12.07.1
           # (type=match instead of type=semver: date versions with leading zeros
           # are not valid SemVer)
+          # latest is added to release tags only (latest=auto with type=match);
+          # the current state of main is edge
+          flavor: |
+            latest=auto
           tags: |
-            type=ref,event=branch
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+            type=edge,branch=main
+            type=ref,event=branch,enable=${{ github.ref != 'refs/heads/main' }}
             type=match,pattern=^v(\d{4}\.\d{2}\.\d{2}(\.\d+)?)$,group=1
             type=sha,prefix=sha-
 

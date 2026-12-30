@@ -8,6 +8,25 @@ contributors and users to follow meaningful changes over time.
 Unreleased
 ----------
 
+### Changed
+
+- **DPT 3 (relative dimming and blinds control) is decoded** — Telegrams of DPT 3.007 and 3.008
+  were passed on as a raw number with a warning in the log. They are now decoded to
+  `{ "increase": true, "stepCode": 1 }`; `stepCode` 0 means stop. Clients that read the raw
+  number must be adapted. Existing history entries are not changed. (#148)
+- **GitHub releases contain the changes** — The Create Release workflow uses the section of the
+  version in `CHANGELOG.md` as release notes instead of a link only.
+- **`main` is the only long-lived branch** — The branch `development` is no longer used. The image
+  tag `latest` is the newest release, the new tag `edge` is the current state of `main`. The tags
+  `development` and `main` get no more updates; installations that use them must be switched.
+  `docker-compose.prod.yml` uses `latest` instead of `development`; `IMAGE_TAG` in `.env` selects
+  another tag. (#150)
+
+### Fixed
+
+- **Structured values in the statistics** — Values without a formatted text (DPT 3, DPT 18) are
+  shown as JSON text instead of `[object Object]`. (#148)
+
 2026-12-24
 ----------
 
@@ -86,6 +105,12 @@ Unreleased
 
 ### Changed
 
+- **OAuth, health and info endpoints work without a TTL file** — `/oauth`, `/health`, `/info`,
+  `/api/v2/health` and `/api/v2/database` now answer even if the semantic layer is not loaded,
+  so clients can tell a missing TTL file from an unreachable gateway. All other routes still
+  return `503`, now with CORS headers. (#101)
+- **The Docker health check probes `/health`** — It used `/.well-known/knx`, which returns `503`
+  without a TTL file. If you use your own compose file, adapt the `healthcheck` there. (#101)
 - **WebSocket scopes are checked per action** — `/messaging/ws` accepts a token with `read`,
   `write` or `manage`. `subscribe` and `read` need `read` or `manage`, `write` needs `write`.
   A read-only client no longer needs a token that can write to the bus. **Breaking:** a token
