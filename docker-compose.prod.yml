@@ -1,11 +1,13 @@
 # docker-compose.prod.yml
 # Production overlay – pulls pre-built image from GHCR.
 # Usage: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+# IMAGE_TAG (in .env) selects the version: latest (newest release, default),
+# edge (current state of main), or a pinned release such as 2026.12.24.
 # Tested on: Raspberry Pi 4/5 (arm64), Linux x86_64
 
 services:
   semantic-knx-runtime:
-    image: ghcr.io/noschvie/semantic-knx-gateway:development
+    image: ghcr.io/noschvie/semantic-knx-gateway:${IMAGE_TAG:-latest}
     restart: unless-stopped
     environment:
       - TIMESCALEDB_ENABLED=${TIMESCALEDB_ENABLED:-true}

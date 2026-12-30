@@ -16,6 +16,11 @@ Unreleased
   number must be adapted. Existing history entries are not changed. (#148)
 - **GitHub releases contain the changes** — The Create Release workflow uses the section of the
   version in `CHANGELOG.md` as release notes instead of a link only.
+- **`main` is the only long-lived branch** — The branch `development` is no longer used. The image
+  tag `latest` is the newest release, the new tag `edge` is the current state of `main`. The tags
+  `development` and `main` get no more updates; installations that use them must be switched.
+  `docker-compose.prod.yml` uses `latest` instead of `development`; `IMAGE_TAG` in `.env` selects
+  another tag. (#150)
 
 ### Fixed
 
