@@ -8,6 +8,9 @@ contributors and users to follow meaningful changes over time.
 Unreleased
 ----------
 
+2026-12-30
+----------
+
 ### Changed
 
 - **DPT 3 (relative dimming and blinds control) is decoded** — Telegrams of DPT 3.007 and 3.008
